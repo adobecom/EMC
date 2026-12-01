@@ -3,9 +3,12 @@
 */
 
 import React, { useMemo } from 'react'
-import type { Attendee, AttendeeColumnConfig } from '../../types/attendee'
+import { Picker, PickerItem, Text } from '@react-spectrum/s2'
+import { style } from '@react-spectrum/s2/style' with { type: 'macro' }
+import type { Attendee, AttendeeColumnConfig, RegistrationStatus } from '../../types/attendee'
 import { formatRegisteredDateMmDdYyyy, getAttendeeName } from '../../types/attendee'
 import { DataTable, TableColumn } from '../../components/shared'
+import { RSVP_STATUSES, RSVP_STATUS_LABELS } from './mockAttendeeManagement'
 
 const ATTENDEE_TABLE_TEST_IDS = {
   root: 'attendee-table',
@@ -21,6 +24,8 @@ interface AttendeeTableComponentProps {
   selectedIds: Set<string>
   onSelectionChange: (ids: Set<string>) => void
   onAttendeeAction?: (action: 'view' | 'edit' | 'delete', attendee: Attendee) => void
+  onStatusChange?: (attendeeId: string, status: RegistrationStatus) => void
+  getStatusBlockReason?: (status: RegistrationStatus) => string | undefined
   /** Centered IllustratedMessage empty state (built by parent for correct title/copy/illustration) */
   emptyState: React.ReactNode
 }
@@ -91,6 +96,8 @@ export const AttendeeTableComponent: React.FC<AttendeeTableComponentProps> = ({
   attendees,
   columnConfig,
   emptyState,
+  onStatusChange,
+  getStatusBlockReason,
 }) => {
   // Build columns from config
   const columns = useMemo<TableColumn<Attendee>[]>(() => {
@@ -106,7 +113,37 @@ export const AttendeeTableComponent: React.FC<AttendeeTableComponentProps> = ({
       ).toUpperCase(),
       width: config.width || 150,
       sortable: config.sortable !== false,
-      render: (item) => renderCellValue(item, config),
+      render: (item) => {
+        if (config.key !== 'registrationStatus' || !onStatusChange) return renderCellValue(item, config)
+        const current = item.registrationStatus || 'registered'
+        const statuses = RSVP_STATUSES.map(id => ({
+          id,
+          label: RSVP_STATUS_LABELS[id],
+          reason: id === current ? undefined : getStatusBlockReason?.(id),
+        }))
+        return (
+          <Picker
+            aria-label={`RSVP status for ${item.email || getAttendeeName(item)}`}
+            value={current}
+            onChange={key => {
+              const status = statuses.find(option => option.id === key)
+              if (status && status.id !== current) onStatusChange(item.attendeeId, status.id)
+            }}
+            disabledKeys={statuses.filter(status => status.reason).map(status => status.id)}
+            items={statuses}
+            size="S"
+            UNSAFE_className="attendee-status-picker "
+            styles={style({ width: 'full' })}
+          >
+            {status => (
+              <PickerItem id={status.id} textValue={status.label}>
+                <Text slot="label">{status.label}</Text>
+                {status.reason && <Text slot="description">{status.reason}</Text>}
+              </PickerItem>
+            )}
+          </Picker>
+        )
+      },
       isSticky: config.isSticky
     })
 
@@ -114,7 +151,7 @@ export const AttendeeTableComponent: React.FC<AttendeeTableComponentProps> = ({
       ...regularCols.map(c => buildColumn(c)),
       ...stickyCols.map((c) => buildColumn(c))
     ]
-  }, [columnConfig])
+  }, [columnConfig, getStatusBlockReason, onStatusChange])
 
   return (
     <div

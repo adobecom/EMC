@@ -35,6 +35,21 @@ npm run type-check       # TypeScript validation
 npm run check            # Run both lint and type-check
 ```
 
+### Attendee management preview
+
+On localhost with a dev or local build, open `/?attendeeManagementMock=true#/registrations`.
+Organizers with event write access can add attendees or change RSVP status. The
+dialog uses the selected event's visible RSVP fields, with only email required.
+Mock changes reset on refresh. They do not write to ESP, send email, or sync to Splash.
+
+To preview the restricted role with mocked API responses, return group
+`emc-mock-attendee-managers` with a role that has no event permissions. In that
+group, only event `emc-mock-managed-event` is available. That fixture has a
+two-person waitlist for testing the full-waitlist state. Event editing, other
+report tabs, and export are not part of this role. Removing the fixture group
+removes the preview grant. Production authorization and grant management require
+ESP support.
+
 ## Deployment
 
 ### Environments
