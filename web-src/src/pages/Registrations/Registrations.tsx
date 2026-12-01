@@ -6,14 +6,13 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { SegmentedControl, SegmentedControlItem } from '@react-spectrum/s2'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import type { EventApiResponse } from '../../types/domain'
-import type { Attendee, AttendeeStats, AttendeeColumnConfig } from '../../types/attendee'
+import type { Attendee, AttendeeColumnConfig, RegistrationStatus } from '../../types/attendee'
 import type { Campaign, CampaignFormData, CampaignCreatePayload, CampaignUpdatePayload, CampaignListResponse } from '../../types/campaign'
 import type { RsvpToken, RsvpTokenCreatePayload, RsvpTokenUpdatePayload } from '../../types/rsvpToken'
 import { calculateAttendeeStats } from '../../types/attendee'
 import { apiService, cachedApi } from '../../services/api'
 import { useRsvpConfig } from '../../hooks/useRsvpConfig'
-import { useRBACFilter } from '../../hooks'
-import { useGroup } from '../../contexts/GroupContext'
+import { PREVIEW_MANAGER_EVENT, useAttendeeDashboardAccess } from '../../hooks/useAttendeeDashboardAccess'
 import { IMS } from '../../types'
 import { BlurredLoadingOverlay } from '../../components/shared'
 import { useToast as useToastContext } from '../../contexts'
@@ -23,41 +22,65 @@ import { RegistrationsTab } from './RegistrationsTab'
 import { CampaignsTab } from './CampaignsTab'
 import { SessionsTab } from './SessionsTab'
 import { GuestRsvpUrlsTab } from './GuestRsvpUrlsTab'
+import { getAdditionalAttendeeFields, getRsvpStatusBlockReason, prepareMockAttendee, RSVP_STATUS_LABELS } from './mockAttendeeManagement'
+import type { AddAttendeeError, AddAttendeeInput } from './mockAttendeeManagement'
 
 interface RegistrationsProps {
   ims: IMS
 }
 
-export const Registrations: React.FC<RegistrationsProps> = ({ ims: _ims }) => {
+export const Registrations: React.FC<RegistrationsProps> = () => {
+  const access = useAttendeeDashboardAccess()
+  if (access.isLoading) return null
+  if (!access.canViewDashboard) {
+    return <p role="alert">You do not have access to the attendee dashboard.</p>
+  }
+  return (
+    <EventRegistrations
+      key={`${access.groupId}:${access.groupVersion}`}
+      managerEventId={access.managerEventId}
+      canManageAttendees={access.canManageAttendees}
+    />
+  )
+}
+
+const EMPTY_ATTENDEES: Attendee[] = []
+
+function EventRegistrations({ managerEventId, canManageAttendees }: {
+  managerEventId?: string
+  canManageAttendees: boolean
+}) {
   const { eventId: paramEventId } = useParams<{ eventId: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const toast = useToastContext()
-  const { groupVersion } = useGroup()
-  const { filterEvents } = useRBACFilter()
-
-  const initialEventId = paramEventId || searchParams.get('eventId') || ''
+  const requestedEventId = paramEventId || searchParams.get('eventId')
 
   // State
   const [events, setEvents] = useState<EventApiResponse[]>([])
-  const [selectedEventId, setSelectedEventId] = useState<string>(initialEventId)
-  const [attendees, setAttendees] = useState<Attendee[]>([])
+  const [attendeeResult, setAttendeeResult] = useState<{ eventId: string; attendees?: Attendee[] }>()
+  const [mockAttendees, setMockAttendees] = useState(new Map<string, Attendee[]>())
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [rsvpTokens, setRsvpTokens] = useState<RsvpToken[]>([])
   const [selectedTab, setSelectedTab] = useState<string>('registrations')
 
   const [isLoadingEvents, setIsLoadingEvents] = useState(true)
-  const [isLoadingAttendees, setIsLoadingAttendees] = useState(false)
   const [isLoadingCampaigns, setIsLoadingCampaigns] = useState(false)
   const [isLoadingRsvpTokens, setIsLoadingRsvpTokens] = useState(false)
-  const [, setError] = useState<string | null>(null)
+  const [eventsError, setEventsError] = useState<string>()
 
-  const selectedEvent = useMemo(() =>
-    events.find(e => e.eventId === selectedEventId) || null,
-    [events, selectedEventId]
+  const selectedEvent = (requestedEventId ? events.find(event => event.eventId === requestedEventId) : events[0]) ?? null
+  const selectedEventId = selectedEvent?.eventId || ''
+  const loadedAttendees = attendeeResult?.eventId === selectedEventId ? attendeeResult.attendees : undefined
+  const attendees = mockAttendees.get(selectedEventId) ?? loadedAttendees ?? EMPTY_ATTENDEES
+  const isLoadingAttendees = !!selectedEventId && attendeeResult?.eventId !== selectedEventId
+  const canEditRegistrations = canManageAttendees && !!selectedEvent && !!loadedAttendees
+
+  const { columnConfig, rawConfig, isLoading: isLoadingConfig } = useRsvpConfig(selectedEvent?.eventId, selectedEvent?.cloudType)
+  const additionalFields = useMemo(
+    () => getAdditionalAttendeeFields(rawConfig, selectedEvent?.rsvpFormFields?.visible),
+    [rawConfig, selectedEvent]
   )
-
-  const { columnConfig, isLoading: isLoadingConfig } = useRsvpConfig(selectedEvent?.eventId, selectedEvent?.cloudType)
 
   const hasCampaigns = campaigns.length > 0
 
@@ -92,69 +115,69 @@ export const Registrations: React.FC<RegistrationsProps> = ({ ims: _ims }) => {
   // ---- Data loading ----
 
   useEffect(() => {
+    let active = true
     const loadEvents = async () => {
-      setIsLoadingEvents(true)
       try {
-        const eventsData = await cachedApi.getEventsList()
-
-        if (Array.isArray(eventsData)) {
-          setEvents(filterEvents(eventsData))
-
-          if (!selectedEventId && eventsData.length > 0) {
-            setSelectedEventId(eventsData[0].eventId)
+        if (managerEventId) {
+          const event = await apiService.getEventExternal(managerEventId)
+          if (!active) return
+          if ('error' in event || event.eventId !== managerEventId) {
+            console.error('Failed to load the assigned attendee management event:', event)
+            setEventsError('Could not load the event assigned to you.')
+            return
           }
+          setEvents([event])
+        } else {
+          const eventsData = await cachedApi.getEventsList()
+          if (active) setEvents(eventsData)
         }
       } catch (err) {
-        console.error('Failed to load events:', err)
-        setError('Failed to load events')
+        if (active) {
+          console.error('Failed to load events:', err)
+          setEventsError('Could not load events.')
+        }
       } finally {
-        setIsLoadingEvents(false)
+        if (active) setIsLoadingEvents(false)
       }
     }
 
     loadEvents()
-  }, [groupVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { active = false }
+  }, [managerEventId])
 
   useEffect(() => {
-    if (!selectedEventId) {
-      setAttendees([])
-      return
-    }
-
+    if (!selectedEventId) return
+    let active = true
+    setAttendeeResult(undefined)
     const loadAttendees = async () => {
-      setIsLoadingAttendees(true)
-      setError(null)
-
       try {
         const result = await apiService.getAllEventAttendees(selectedEventId)
+        if (!active) return
 
         if ('error' in result) {
           console.error('Failed to load attendees:', result)
-          setAttendees([])
-          setError('Failed to load attendees')
+          setAttendeeResult({ eventId: selectedEventId })
           return
         }
 
-        const attendeesWithEventId = result.map(a => ({
-          ...a,
-          eventId: selectedEventId
-        }))
-
-        setAttendees(attendeesWithEventId)
+        setAttendeeResult({
+          eventId: selectedEventId,
+          attendees: result.map(a => ({ ...a, eventId: selectedEventId }))
+        })
       } catch (err) {
-        console.error('Failed to load attendees:', err)
-        setAttendees([])
-        setError('Failed to load attendees')
-      } finally {
-        setIsLoadingAttendees(false)
+        if (active) {
+          console.error('Failed to load attendees:', err)
+          setAttendeeResult({ eventId: selectedEventId })
+        }
       }
     }
 
     loadAttendees()
+    return () => { active = false }
   }, [selectedEventId])
 
   const loadCampaigns = useCallback(async () => {
-    if (!selectedEventId) {
+    if (!selectedEventId || managerEventId) {
       setCampaigns([])
       return
     }
@@ -175,7 +198,7 @@ export const Registrations: React.FC<RegistrationsProps> = ({ ims: _ims }) => {
     } finally {
       setIsLoadingCampaigns(false)
     }
-  }, [selectedEventId])
+  }, [selectedEventId, managerEventId])
 
   useEffect(() => {
     loadCampaigns()
@@ -198,7 +221,7 @@ export const Registrations: React.FC<RegistrationsProps> = ({ ims: _ims }) => {
   }, [selectedEvent])
 
   const loadRsvpTokens = useCallback(async () => {
-    if (!selectedEventId) {
+    if (!selectedEventId || managerEventId) {
       setRsvpTokens([])
       return
     }
@@ -219,7 +242,7 @@ export const Registrations: React.FC<RegistrationsProps> = ({ ims: _ims }) => {
     } finally {
       setIsLoadingRsvpTokens(false)
     }
-  }, [selectedEventId, composeRsvpTokenUrl])
+  }, [selectedEventId, managerEventId, composeRsvpTokenUrl])
 
   useEffect(() => {
     loadRsvpTokens()
@@ -227,33 +250,68 @@ export const Registrations: React.FC<RegistrationsProps> = ({ ims: _ims }) => {
 
   // ---- Statistics ----
 
-  const stats: AttendeeStats = useMemo(() =>
-    calculateAttendeeStats(attendees),
-    [attendees]
-  )
+  const stats = useMemo(() => calculateAttendeeStats(attendees), [attendees])
 
   // ---- Handlers ----
 
   const handleEventChange = useCallback((eventId: string) => {
-    setSelectedEventId(eventId)
     navigate(`/registrations/${eventId}`, { replace: true })
   }, [navigate])
 
-  const handleAttendeesRefresh = useCallback(async () => {
-    if (!selectedEventId) return
+  const setPreviewAttendees = (next: Attendee[]) => {
+    setMockAttendees(current => new Map(current).set(selectedEventId, next))
+  }
 
-    setIsLoadingAttendees(true)
-    try {
-      const result = await apiService.getAllEventAttendees(selectedEventId)
-      if (!('error' in result)) {
-        setAttendees(result.map(a => ({ ...a, eventId: selectedEventId })))
-      }
-    } catch (err) {
-      console.error('Failed to refresh attendees:', err)
-    } finally {
-      setIsLoadingAttendees(false)
+  const capacity = selectedEvent && {
+    attendeeLimit: selectedEvent.attendeeLimit,
+    allowWaitlisting: selectedEvent.allowWaitlisting,
+    waitlistLimit: selectedEventId === PREVIEW_MANAGER_EVENT ? 2 : undefined,
+  }
+
+  const getStatusBlockReason = (status: RegistrationStatus) =>
+    capacity ? getRsvpStatusBlockReason(status, capacity, stats) : undefined
+
+  const handleStatusChange = (attendeeId: string, status: RegistrationStatus) => {
+    if (!canEditRegistrations || !attendees.some(attendee => attendee.attendeeId === attendeeId)) {
+      toast.error('This attendee is not available for editing.')
+      return
     }
-  }, [selectedEventId])
+    const reason = getStatusBlockReason(status)
+    if (reason) {
+      toast.error(reason)
+      return
+    }
+    setPreviewAttendees(attendees.map(attendee => attendee.attendeeId === attendeeId
+      ? { ...attendee, registrationStatus: status }
+      : attendee))
+    toast.success('RSVP status updated in this preview.')
+  }
+
+  const handleAddAttendee = (input: AddAttendeeInput): AddAttendeeError | undefined => {
+    if (!canEditRegistrations || !capacity) {
+      return { message: 'Attendees cannot be added to this event.' }
+    }
+    const result = prepareMockAttendee(input, attendees, capacity, stats)
+    if ('error' in result) return result.error
+
+    const extras: AddAttendeeInput['additionalFields'] = {}
+    for (const { field } of additionalFields) {
+      const value = input.additionalFields[field]
+      const trimmed = typeof value === 'string' ? value.trim() : value
+      if (trimmed?.length) extras[field] = trimmed
+    }
+    setPreviewAttendees([{
+      ...extras,
+      ...result.attendee,
+      attendeeId: `mock-${crypto.randomUUID()}`,
+      eventId: selectedEventId,
+      checkedIn: false,
+      creationTime: Date.now(),
+    }, ...attendees])
+    const status = RSVP_STATUS_LABELS[result.attendee.registrationStatus]
+    toast.success(`Attendee added as ${status} in this preview.`)
+    return undefined
+  }
 
   const handleCreateCampaign = useCallback(async (formData: CampaignFormData) => {
     const payload: CampaignCreatePayload = {
@@ -401,30 +459,47 @@ export const Registrations: React.FC<RegistrationsProps> = ({ ims: _ims }) => {
           />
         </div>
       )}
+      {canManageAttendees && selectedEvent && (
+        <p>Attendee management preview. Changes are not saved to ESP and reset on refresh.</p>
+      )}
 
       <div style={{ marginTop: '16px' }}>
-        <SegmentedControl
-          aria-label="Registrations Dashboard"
-          selectedKey={selectedTab}
-          onSelectionChange={(key) => setSelectedTab(String(key))}
-        >
-          <SegmentedControlItem id="registrations">Registrations</SegmentedControlItem>
-          <SegmentedControlItem id="campaigns">Campaigns</SegmentedControlItem>
-          <SegmentedControlItem id="sessions">Sessions</SegmentedControlItem>
-          <SegmentedControlItem id="guestRsvpUrls">Guest RSVP URLs</SegmentedControlItem>
-        </SegmentedControl>
+        {!managerEventId && (
+          <SegmentedControl
+            aria-label="Registrations Dashboard"
+            selectedKey={selectedTab}
+            onSelectionChange={(key) => setSelectedTab(String(key))}
+          >
+            <SegmentedControlItem id="registrations">Registrations</SegmentedControlItem>
+            <SegmentedControlItem id="campaigns">Campaigns</SegmentedControlItem>
+            <SegmentedControlItem id="sessions">Sessions</SegmentedControlItem>
+            <SegmentedControlItem id="guestRsvpUrls">Guest RSVP URLs</SegmentedControlItem>
+          </SegmentedControl>
+        )}
         <div style={{ paddingTop: '24px' }}>
-          {selectedTab === 'registrations' && (
+          {eventsError && <p role="alert">{eventsError}</p>}
+          {!isLoadingEvents && requestedEventId && !selectedEvent && !eventsError && (
+            <p role="alert">This event is unavailable or you do not have access to its attendee dashboard.</p>
+          )}
+          {selectedEventId && !isLoadingAttendees && !loadedAttendees && (
+            <p role="alert">Could not load attendees for this event.</p>
+          )}
+          {selectedTab === 'registrations' && !eventsError && (selectedEvent || !requestedEventId) && (
             <RegistrationsTab
+              key={selectedEventId}
               selectedEventId={selectedEventId}
               attendees={attendees}
               columnConfig={effectiveColumnConfig}
-              onAttendeesRefresh={handleAttendeesRefresh}
               campaigns={campaigns}
               eventTitle={selectedEvent?.title || selectedEvent?.enTitle || ''}
+              attendeeManagementOnly={!!managerEventId}
+              additionalFields={additionalFields}
+              onAddAttendee={canEditRegistrations && !isLoadingConfig ? handleAddAttendee : undefined}
+              onStatusChange={canEditRegistrations ? handleStatusChange : undefined}
+              getStatusBlockReason={getStatusBlockReason}
             />
           )}
-          {selectedTab === 'campaigns' && (
+          {!managerEventId && selectedTab === 'campaigns' && (
             <CampaignsTab
               eventId={selectedEventId}
               event={selectedEvent}
@@ -434,14 +509,14 @@ export const Registrations: React.FC<RegistrationsProps> = ({ ims: _ims }) => {
               onDeleteCampaign={handleDeleteCampaign}
             />
           )}
-          {selectedTab === 'sessions' && (
+          {!managerEventId && selectedTab === 'sessions' && (
             <SessionsTab
               eventId={selectedEventId}
               eventTitle={selectedEvent?.title || selectedEvent?.enTitle || ''}
               attendees={attendees}
             />
           )}
-          {selectedTab === 'guestRsvpUrls' && (
+          {!managerEventId && selectedTab === 'guestRsvpUrls' && (
             <GuestRsvpUrlsTab
               eventId={selectedEventId}
               eventTitle={selectedEvent?.title || selectedEvent?.enTitle || ''}

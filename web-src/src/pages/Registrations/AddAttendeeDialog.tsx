@@ -1,0 +1,133 @@
+import React, { useState } from 'react'
+import {
+  Button, Checkbox, CheckboxGroup, Content, Dialog, Disclosure,
+  DisclosurePanel, DisclosureTitle, Form, Heading, Picker, PickerItem, Radio,
+  RadioGroup, TextArea, TextField,
+} from '@react-spectrum/s2'
+import { style } from '@react-spectrum/s2/style' with { type: 'macro' }
+import type { RsvpFormField } from '../../types/configApi'
+import type { AddAttendeeError, AddAttendeeInput } from './mockAttendeeManagement'
+
+interface AddAttendeeDialogProps {
+  fields: RsvpFormField[]
+  onAdd: (input: AddAttendeeInput) => AddAttendeeError | undefined
+}
+
+const fieldStyles = style({ width: 'full' })
+const fieldStack = style({ display: 'flex', flexDirection: 'column', gap: 16 })
+
+function AdditionalField({ field, value, onChange }: {
+  field: RsvpFormField
+  value?: string | string[]
+  onChange: (value: string | string[]) => void
+}) {
+  const label = field.label?.trim() || field.field
+  const { options, displayAs, placeholder } = field
+
+  if (field.type === 'multi-select') {
+    if (displayAs === 'combobox') {
+      return (
+        <Picker label={label} styles={fieldStyles} selectionMode="multiple" value={Array.isArray(value) ? value : []}
+          onChange={keys => onChange(keys.map(String))}>
+          {options.map(option => <PickerItem key={option.value} id={option.value}>{option.label}</PickerItem>)}
+        </Picker>
+      )
+    }
+    return (
+      <CheckboxGroup label={label} value={Array.isArray(value) ? value : []} onChange={onChange}>
+        {options.map(option => <Checkbox key={option.value} value={option.value}>{option.label}</Checkbox>)}
+      </CheckboxGroup>
+    )
+  }
+  if (field.type === 'select') {
+    if (displayAs === 'radio') {
+      return (
+        <RadioGroup label={label} value={typeof value === 'string' ? value : ''} onChange={onChange}>
+          {options.map(option => <Radio key={option.value} value={option.value}>{option.label}</Radio>)}
+        </RadioGroup>
+      )
+    }
+    return (
+      <Picker label={label} styles={fieldStyles} value={typeof value === 'string' ? value : null}
+        onChange={key => onChange(key === null ? '' : String(key))}>
+        {options.map(option => <PickerItem key={option.value} id={option.value}>{option.label}</PickerItem>)}
+      </Picker>
+    )
+  }
+  const text = typeof value === 'string' ? value : ''
+  if (displayAs === 'text-area') {
+    return <TextArea label={label} placeholder={placeholder} styles={fieldStyles} value={text} onChange={onChange} />
+  }
+  const type = displayAs === 'phone' ? 'tel'
+    : displayAs === 'email' || displayAs === 'number' || displayAs === 'date' || displayAs === 'url' ? displayAs
+      : 'text'
+  return <TextField label={label} type={type} placeholder={placeholder} styles={fieldStyles} value={text} onChange={onChange} />
+}
+
+function AddAttendeeForm({ fields, onAdd, close }: AddAttendeeDialogProps & { close: () => void }) {
+  const [email, setEmail] = useState('')
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
+  const [additionalFields, setAdditionalFields] = useState<AddAttendeeInput['additionalFields']>({})
+  const [error, setError] = useState<AddAttendeeError>()
+
+  return (
+    <>
+      <Heading slot="title">Add attendee</Heading>
+      <Content>
+        <Form validationBehavior="aria" styles={fieldStyles} onSubmit={event => {
+          event.preventDefault()
+          const result = onAdd({ email, firstName, lastName, additionalFields })
+          if (result) setError(result)
+          else close()
+        }}>
+          <TextField
+            label="Email"
+            autoFocus
+            type="email"
+            isRequired
+            value={email}
+            onChange={value => {
+              setEmail(value)
+              setError(undefined)
+            }}
+            isInvalid={error?.field === 'email'}
+            errorMessage={error?.field === 'email' ? <span role="alert">{error.message}</span> : undefined}
+          />
+          <TextField label="First name" value={firstName} onChange={setFirstName} />
+          <TextField label="Last name" value={lastName} onChange={setLastName} />
+          {fields.length > 0 && (
+            <Disclosure isQuiet>
+              <DisclosureTitle>Show additional fields</DisclosureTitle>
+              <DisclosurePanel>
+                <div className={fieldStack}>
+                  {fields.map(field => (
+                    <AdditionalField
+                      key={field.field}
+                      field={field}
+                      value={additionalFields[field.field]}
+                      onChange={value => setAdditionalFields(current => ({ ...current, [field.field]: value }))}
+                    />
+                  ))}
+                </div>
+              </DisclosurePanel>
+            </Disclosure>
+          )}
+          {error && !error.field && <span role="alert">{error.message}</span>}
+          <div className={style({ display: 'flex', justifyContent: 'end', gap: 8 })}>
+            <Button variant="secondary" onPress={close}>Cancel</Button>
+            <Button variant="accent" type="submit">Add attendee</Button>
+          </div>
+        </Form>
+      </Content>
+    </>
+  )
+}
+
+export function AddAttendeeDialog(props: AddAttendeeDialogProps) {
+  return (
+    <Dialog>
+      {({ close }) => <AddAttendeeForm {...props} close={close} />}
+    </Dialog>
+  )
+}

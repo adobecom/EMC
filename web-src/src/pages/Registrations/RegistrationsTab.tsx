@@ -3,17 +3,21 @@
 */
 
 import React, { useState, useCallback, useMemo } from 'react'
-import { DialogTrigger, SearchField, ActionButton, AlertDialog } from '@react-spectrum/s2'
+import { DialogTrigger, SearchField, ActionButton, AlertDialog, Button, Text } from '@react-spectrum/s2'
 import { style } from '@react-spectrum/s2/style' with { type: 'macro' }
+import Add from '@react-spectrum/s2/icons/Add'
 import Download from '@react-spectrum/s2/icons/Download'
 import CalendarIllustration from '@react-spectrum/s2/illustrations/linear/Calendar'
 import NoSearchResults from '@react-spectrum/s2/illustrations/linear/NoSearchResults'
 import UserGroupIllustration from '@react-spectrum/s2/illustrations/linear/UserGroup'
 import { ResourceEmptyState } from '../../components/shared'
-import type { Attendee, AttendeeFilters, AttendeeColumnConfig } from '../../types/attendee'
+import type { Attendee, AttendeeFilters, AttendeeColumnConfig, RegistrationStatus } from '../../types/attendee'
 import type { Campaign } from '../../types/campaign'
+import type { RsvpFormField } from '../../types/configApi'
 import { useHasPermission } from '../../hooks/useHasPermission'
 import { ExportDialog } from './ExportDialog'
+import { AddAttendeeDialog } from './AddAttendeeDialog'
+import type { AddAttendeeError, AddAttendeeInput } from './mockAttendeeManagement'
 import { getAttendeeName } from '../../types/attendee'
 import { apiService } from '../../services/api'
 import {
@@ -25,9 +29,13 @@ interface RegistrationsTabProps {
   selectedEventId: string
   attendees: Attendee[]
   columnConfig: AttendeeColumnConfig[]
-  onAttendeesRefresh: () => Promise<void>
   campaigns?: Campaign[]
   eventTitle?: string
+  attendeeManagementOnly: boolean
+  additionalFields: RsvpFormField[]
+  onAddAttendee?: (input: AddAttendeeInput) => AddAttendeeError | undefined
+  onStatusChange?: (attendeeId: string, status: RegistrationStatus) => void
+  getStatusBlockReason: (status: RegistrationStatus) => string | undefined
 }
 
 /**
@@ -45,8 +53,14 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
   columnConfig,
   campaigns = [],
   eventTitle = '',
+  attendeeManagementOnly,
+  additionalFields,
+  onAddAttendee,
+  onStatusChange,
+  getStatusBlockReason,
 }) => {
   const isAdmin = useHasPermission('user', 'read')
+  const canExport = isAdmin && !attendeeManagementOnly
   const [isExportOpen, setIsExportOpen] = useState(false)
 
   // State
@@ -173,7 +187,7 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
 
         {/* Main Table Area */}
         <div style={{ minWidth: 0 }}>
-          {/* Search + Export */}
+          {/* Attendee toolbar */}
           {selectedEventId && (
             <div style={{
               display: 'flex',
@@ -182,10 +196,19 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
               alignItems: 'flex-end',
               marginBottom: '16px'
             }}>
-              {isAdmin && filteredAttendees.length > 0 && (
-                <ActionButton data-testid="export-button" onPress={() => setIsExportOpen(true)}>
+              {canExport && filteredAttendees.length > 0 && (
+                <ActionButton aria-label="Export attendees" data-testid="export-button" onPress={() => setIsExportOpen(true)}>
                   <Download />
                 </ActionButton>
+              )}
+              {onAddAttendee && (
+                <DialogTrigger>
+                  <Button variant="primary">
+                    <Add />
+                    <Text>Add attendee</Text>
+                  </Button>
+                  <AddAttendeeDialog fields={additionalFields} onAdd={onAddAttendee} />
+                </DialogTrigger>
               )}
               <div style={{ width: '240px' }}>
                 <SearchField
@@ -206,23 +229,27 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
             columnConfig={columnConfig}
             selectedIds={selectedIds}
             onSelectionChange={setSelectedIds}
-            onAttendeeAction={handleAttendeeAction}
+            onAttendeeAction={attendeeManagementOnly ? undefined : handleAttendeeAction}
+            onStatusChange={onStatusChange}
+            getStatusBlockReason={getStatusBlockReason}
             emptyState={attendeeEmptyState}
           />
         </div>
       </div>
 
       {/* Export Dialog */}
-      <DialogTrigger isOpen={isExportOpen} onOpenChange={setIsExportOpen}>
-        <div style={{ display: 'none' }} />
-        <ExportDialog
-          attendees={filteredAttendees}
-          columnConfig={columnConfig}
-          campaigns={campaigns}
-          eventTitle={eventTitle}
-          onClose={() => setIsExportOpen(false)}
-        />
-      </DialogTrigger>
+      {canExport && (
+        <DialogTrigger isOpen={isExportOpen} onOpenChange={setIsExportOpen}>
+          <div style={{ display: 'none' }} />
+          <ExportDialog
+            attendees={filteredAttendees}
+            columnConfig={columnConfig}
+            campaigns={campaigns}
+            eventTitle={eventTitle}
+            onClose={() => setIsExportOpen(false)}
+          />
+        </DialogTrigger>
+      )}
 
       {/* Delete Confirmation Dialog */}
       <DialogTrigger isOpen={!!itemToDelete} onOpenChange={(isOpen) => !isOpen && setItemToDelete(null)}>

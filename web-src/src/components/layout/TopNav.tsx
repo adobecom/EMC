@@ -13,6 +13,7 @@ import { STICKY_GNAV_STYLES } from '../../styles/designSystem'
 import { useAuth } from '../../contexts/AuthContext'
 import { useHasPermission } from '../../hooks'
 import { useGroup } from '../../contexts/GroupContext'
+import { useAttendeeDashboardAccess } from '../../hooks/useAttendeeDashboardAccess'
 
 interface TopNavProps {
   ims: IMS
@@ -22,6 +23,7 @@ const TopNav: React.FC<TopNavProps> = ({ ims }) => {
   const { isAuthenticated, isLoading, signIn, authMode } = useAuth()
   const { isLoading: isGroupLoading, activeGroup } = useGroup()
   const canReadEvents = useHasPermission('event', 'read')
+  const { canViewDashboard: canReadRegistrations } = useAttendeeDashboardAccess()
   const canReadSeries = useHasPermission('series', 'read')
   const canReadConfig = useHasPermission('config', 'read')
   // Dashboards is open to any admin with read access to events or series —
@@ -114,7 +116,7 @@ const TopNav: React.FC<TopNavProps> = ({ ims }) => {
                 <Text>Events</Text>
               </NavLink>
             )}
-            {canReadEvents && (
+            {canReadRegistrations && (
               <NavLink
                 className={({ isActive }) => `nav-link ${isActive ? 'is-selected' : ''}`}
                 to="/registrations"
