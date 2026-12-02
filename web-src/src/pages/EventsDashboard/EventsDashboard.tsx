@@ -819,10 +819,9 @@ export const EventsDashboard: React.FC<EventsDashboardProps> = () => {
         return
       }
 
-      // ApiService.publishEvent / unpublishEvent run prepareEslEventPutPayload (submission filter + ESL excludes)
       const result = isPublish
-        ? await apiService.publishEvent(event.eventId, eventResponse)
-        : await apiService.unpublishEvent(event.eventId, eventResponse)
+        ? await cachedApi.publishEvent(event.eventId, eventResponse)
+        : await cachedApi.unpublishEvent(event.eventId, eventResponse)
 
       if ('error' in result) {
         toast.error(`Failed to ${isPublish ? 'publish' : 'unpublish'} event: ${result.error}`)

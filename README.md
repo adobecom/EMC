@@ -116,6 +116,12 @@ The app uses the `ENVIRONMENT` variable (set at build time) to determine which A
 | `stage` | `events-service-platform-stage.adobe.io` | `events-service-layer-stage.adobe.io` |
 | `prod` | `events-service-platform.adobe.io` | `events-service-layer.adobe.io` |
 
+### Event Publishing
+
+Publish and unpublish retain the ESL `PUT /v1/events/{eventId}` for legacy page publishing, then call ESP `POST /v1/events/{eventId}/actions/publish` or `/actions/unpublish`. The ESP action changes lifecycle state, records publish/unpublish history, and updates the public API's published copy. Changing the legacy `published` boolean alone does not publish an event to the public API.
+
+The event form saves the event and its child resources before publishing. Ordinary saves do not call either lifecycle action, so edits stay private until re-published. Failed saves or publish actions are reported as errors rather than publish success.
+
 ## Debugging
 
 While running your local server (`npm run dev`), both UI and actions can be debugged. Open VS Code debugger and select the `WebAndActions` configuration.
