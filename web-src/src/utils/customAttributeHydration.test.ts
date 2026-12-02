@@ -43,6 +43,17 @@ const CONFIG_ATTRIBUTES: CustomAttributeConfig[] = [
 ]
 
 describe('hydrateCustomAttributes', () => {
+  it('preserves disabled stored values through an unchanged event save', () => {
+    const stored = [
+      { attributeId: 'audience', valueId: 'developer' },
+      { attributeId: 'audience', valueId: 'designer' },
+      { attributeId: 'notes', value: 'Bring a laptop' },
+      { attributeId: 'disabled', valueId: 'hidden' },
+    ]
+
+    expect(serializeCustomAttributes(hydrateCustomAttributes(stored, CONFIG_ATTRIBUTES))).toEqual(stored)
+  })
+
   it('groups stored select values using scope config metadata', () => {
     const result = hydrateCustomAttributes(
       [
@@ -68,7 +79,7 @@ describe('hydrateCustomAttributes', () => {
     ])
   })
 
-  it('hydrates free-form text and excludes missing or disabled attributes', () => {
+  it('hydrates free-form text and disabled attributes but excludes missing attributes', () => {
     const result = hydrateCustomAttributes(
       [
         { attributeId: 'notes', value: 'Bring a laptop' },
@@ -88,6 +99,17 @@ describe('hydrateCustomAttributes', () => {
         enabled: true,
         values: [
           { valueId: '', value: 'Bring a laptop' },
+        ],
+      },
+      {
+        attributeId: 'disabled',
+        attribute: 'Disabled',
+        name: 'Disabled',
+        label: 'Disabled',
+        inputType: 'single-select',
+        enabled: false,
+        values: [
+          { valueId: 'hidden', value: 'hidden', label: 'Hidden', ordinal: 0 },
         ],
       },
     ])

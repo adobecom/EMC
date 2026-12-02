@@ -63,6 +63,7 @@ function addStoredValue(
 
 /**
  * Resolves stored custom-attribute IDs and free-form values using scope Config metadata.
+ * Disabled attributes are retained for saves; form controls filter their own visibility.
  * Already-hydrated groups are preserved to support either ESP/EMC deployment order.
  */
 export function hydrateCustomAttributes(
@@ -94,7 +95,7 @@ export function hydrateCustomAttributes(
     }
 
     const config = configById.get(attribute.attributeId)
-    if (!config || config.enabled === false) continue
+    if (!config) continue
 
     let group = hydratedById.get(attribute.attributeId)
     if (!group) {
