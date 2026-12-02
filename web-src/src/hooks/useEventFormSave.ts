@@ -71,8 +71,8 @@ export interface SaveResult {
  * 3. Build the localized event payload
  * 4. Call create/update event API
  * 5. Call all component onAfterSave callbacks in parallel (for venue, images, etc.)
- * 6. Clear session storage draft
- * 7. Update context with new response
+ * 6. Refresh the saved event and, when requested, publish through the ESP action
+ * 7. Clear session storage draft and update context with the response
  * 
  * @example
  * ```tsx
@@ -421,7 +421,8 @@ export function useEventFormSave() {
    */
   const callAfterSaveCallbacks = useCallback(async (
     savedEventId: string,
-    response: EventApiResponse
+    response: EventApiResponse,
+    publishing: boolean
   ): Promise<void> => {
     const components = getRegisteredComponents()
     const afterSavePromises: Promise<void>[] = []
@@ -431,7 +432,7 @@ export function useEventFormSave() {
         afterSavePromises.push(
           component.callbacks.onAfterSave(savedEventId, response).catch(error => {
             console.error(`Error in onAfterSave for component ${component.id}:`, error)
-            // Don't throw - we want other callbacks to continue
+            if (publishing) throw error
           })
         )
       }
@@ -497,11 +498,8 @@ export function useEventFormSave() {
         payload.enabledAttributeIds = eventDataResp.enabledAttributeIds
       }
       
-      // Published: only the explicit publish action sets true; dashboard unpublish sets false.
-      // Draft saves on an existing event must preserve server publish state (form payload usually omits `published`).
-      if (publish) {
-        payload.published = true
-      } else if (isEditMode && eventId) {
+      // Save privately first; publishing runs after all child resources are saved.
+      if (isEditMode && eventId) {
         payload.published = eventDataResp?.published ?? isPublished
       } else {
         payload.published = payload.published ?? false
@@ -555,7 +553,7 @@ export function useEventFormSave() {
         const result = await apiService.updateEventExternal(
           eventId,
           payload,
-          { forceSpWrite: false, liveUpdate: publish }
+          { forceSpWrite: false, liveUpdate: false }
         )
 
         if ('error' in result) {
@@ -586,12 +584,27 @@ export function useEventFormSave() {
       
       // 6. Call component onAfterSave callbacks (for venue, images, speakers, etc.)
       if (!skipAfterSave) {
-        await callAfterSaveCallbacks(savedEventId, response)
+        await callAfterSaveCallbacks(savedEventId, response, publish)
       }
       
       // 7. Refresh event data to get the complete state
+      cachedApi.invalidateCache(savedEventId)
       const refreshedResponse = await cachedApi.getEventFull(savedEventId)
-      if (!('error' in refreshedResponse)) {
+      if (publish) {
+        if ('error' in refreshedResponse) {
+          throw new Error(
+            refreshedResponse.error?.message || refreshedResponse.error || 'Failed to load event for publishing'
+          )
+        }
+        const publishedResponse = await cachedApi.publishEvent(savedEventId, refreshedResponse)
+        if ('error' in publishedResponse) {
+          throw new Error(
+            publishedResponse.error?.message || publishedResponse.error || 'Failed to publish event'
+          )
+        }
+        response = publishedResponse as EventApiResponse
+        setEventResponse(response)
+      } else if (!('error' in refreshedResponse)) {
         setEventResponse(refreshedResponse as EventApiResponse)
       }
       

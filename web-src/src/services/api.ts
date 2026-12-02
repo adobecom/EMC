@@ -1220,20 +1220,34 @@ class ApiService {
     validateString(eventId, 'event ID')
     validateObject(payload, 'event payload')
     const body = prepareEslEventPutPayload(payload)
-    return this.callExternalApi('esl', `/v1/events/${eventId}`, 'PUT',
+    const savedEvent = await this.callExternalApi('esl', `/v1/events/${eventId}`, 'PUT',
       { ...body, published: true, liveUpdate: true, forceSpWrite: false },
       { operationName: `publishEvent(${eventId})`, shouldReturnFullResponse: true }
     )
+    if (isErrorResponse(savedEvent)) return savedEvent
+
+    const state = await this.callExternalApi('esp', `/v1/events/${eventId}/actions/publish`, 'POST', undefined,
+      { operationName: `publishEventState(${eventId})`, shouldReturnFullResponse: true }
+    )
+    if (isErrorResponse(state)) return state
+    return { ...savedEvent, ...state }
   }
 
   async unpublishEvent(eventId: string, payload: any): Promise<any | ErrorResponse> {
     validateString(eventId, 'event ID')
     validateObject(payload, 'event payload')
     const body = prepareEslEventPutPayload(payload)
-    return this.callExternalApi('esl', `/v1/events/${eventId}`, 'PUT',
+    const savedEvent = await this.callExternalApi('esl', `/v1/events/${eventId}`, 'PUT',
       { ...body, published: false, liveUpdate: true, forceSpWrite: false },
       { operationName: `unpublishEvent(${eventId})`, shouldReturnFullResponse: true }
     )
+    if (isErrorResponse(savedEvent)) return savedEvent
+
+    const state = await this.callExternalApi('esp', `/v1/events/${eventId}/actions/unpublish`, 'POST', undefined,
+      { operationName: `unpublishEventState(${eventId})`, shouldReturnFullResponse: true }
+    )
+    if (isErrorResponse(state)) return state
+    return { ...savedEvent, ...state }
   }
 
   async previewEvent(eventId: string, payload: any): Promise<any | ErrorResponse> {
