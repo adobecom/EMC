@@ -14,7 +14,17 @@ interface AddAttendeeDialogProps {
 }
 
 const fieldStyles = style({ width: 'full' })
-const fieldStack = style({ display: 'flex', flexDirection: 'column', gap: 16 })
+// Spectrum Form fields default to column one; let the nested grids place them.
+const gridFieldStyles = style({ width: 'full', gridColumnStart: 'auto' })
+const fieldGrid = style({
+  display: 'grid',
+  gridTemplateColumns: {
+    default: 'minmax(0, 1fr)',
+    sm: 'repeat(2, minmax(0, 1fr))',
+  },
+  alignItems: 'start',
+  gap: 16,
+})
 
 function AdditionalField({ field, value, onChange }: {
   field: RsvpFormField
@@ -27,14 +37,14 @@ function AdditionalField({ field, value, onChange }: {
   if (field.type === 'multi-select') {
     if (displayAs === 'combobox') {
       return (
-        <Picker label={label} styles={fieldStyles} selectionMode="multiple" value={Array.isArray(value) ? value : []}
+        <Picker label={label} styles={gridFieldStyles} selectionMode="multiple" value={Array.isArray(value) ? value : []}
           onChange={keys => onChange(keys.map(String))}>
           {options.map(option => <PickerItem key={option.value} id={option.value}>{option.label}</PickerItem>)}
         </Picker>
       )
     }
     return (
-      <CheckboxGroup label={label} value={Array.isArray(value) ? value : []} onChange={onChange}>
+      <CheckboxGroup label={label} styles={gridFieldStyles} value={Array.isArray(value) ? value : []} onChange={onChange}>
         {options.map(option => <Checkbox key={option.value} value={option.value}>{option.label}</Checkbox>)}
       </CheckboxGroup>
     )
@@ -42,13 +52,13 @@ function AdditionalField({ field, value, onChange }: {
   if (field.type === 'select') {
     if (displayAs === 'radio') {
       return (
-        <RadioGroup label={label} value={typeof value === 'string' ? value : ''} onChange={onChange}>
+        <RadioGroup label={label} styles={gridFieldStyles} value={typeof value === 'string' ? value : ''} onChange={onChange}>
           {options.map(option => <Radio key={option.value} value={option.value}>{option.label}</Radio>)}
         </RadioGroup>
       )
     }
     return (
-      <Picker label={label} styles={fieldStyles} value={typeof value === 'string' ? value : null}
+      <Picker label={label} styles={gridFieldStyles} value={typeof value === 'string' ? value : null}
         onChange={key => onChange(key === null ? '' : String(key))}>
         {options.map(option => <PickerItem key={option.value} id={option.value}>{option.label}</PickerItem>)}
       </Picker>
@@ -56,12 +66,12 @@ function AdditionalField({ field, value, onChange }: {
   }
   const text = typeof value === 'string' ? value : ''
   if (displayAs === 'text-area') {
-    return <TextArea label={label} placeholder={placeholder} styles={fieldStyles} value={text} onChange={onChange} />
+    return <TextArea label={label} placeholder={placeholder} styles={gridFieldStyles} value={text} onChange={onChange} />
   }
   const type = displayAs === 'phone' ? 'tel'
     : displayAs === 'email' || displayAs === 'number' || displayAs === 'date' || displayAs === 'url' ? displayAs
       : 'text'
-  return <TextField label={label} type={type} placeholder={placeholder} styles={fieldStyles} value={text} onChange={onChange} />
+  return <TextField label={label} type={type} placeholder={placeholder} styles={gridFieldStyles} value={text} onChange={onChange} />
 }
 
 function AddAttendeeForm({ fields, onAdd, close }: AddAttendeeDialogProps & { close: () => void }) {
@@ -83,6 +93,7 @@ function AddAttendeeForm({ fields, onAdd, close }: AddAttendeeDialogProps & { cl
         }}>
           <TextField
             label="Email"
+            styles={fieldStyles}
             autoFocus
             type="email"
             isRequired
@@ -94,13 +105,15 @@ function AddAttendeeForm({ fields, onAdd, close }: AddAttendeeDialogProps & { cl
             isInvalid={error?.field === 'email'}
             errorMessage={error?.field === 'email' ? <span role="alert">{error.message}</span> : undefined}
           />
-          <TextField label="First name" value={firstName} onChange={setFirstName} />
-          <TextField label="Last name" value={lastName} onChange={setLastName} />
+          <div className={fieldGrid}>
+            <TextField label="First name" styles={gridFieldStyles} value={firstName} onChange={setFirstName} />
+            <TextField label="Last name" styles={gridFieldStyles} value={lastName} onChange={setLastName} />
+          </div>
           {fields.length > 0 && (
             <Disclosure isQuiet>
               <DisclosureTitle>Show additional fields</DisclosureTitle>
               <DisclosurePanel>
-                <div className={fieldStack}>
+                <div className={fieldGrid}>
                   {fields.map(field => (
                     <AdditionalField
                       key={field.field}

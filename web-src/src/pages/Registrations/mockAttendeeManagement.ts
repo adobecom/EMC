@@ -41,6 +41,29 @@ export interface AddAttendeeInput {
 
 export type AddAttendeeError = { message: string; field?: 'email' }
 
+export interface AttendeeLoadResult {
+  eventId: string
+  attendees?: Attendee[]
+}
+
+export function getAttendeeListState(
+  eventId: string,
+  result: AttendeeLoadResult | undefined,
+  canManageAttendees: boolean
+) {
+  const hasResult = !!eventId && result?.eventId === eventId
+  const loadedAttendees = hasResult ? result.attendees : undefined
+  const hasAttendeeLoadError = hasResult && !loadedAttendees
+
+  return {
+    loadedAttendees,
+    isLoadingAttendees: !!eventId && !hasResult,
+    hasAttendeeLoadError,
+    isUsingMockAttendeesFallback: canManageAttendees && hasAttendeeLoadError,
+    canEditRegistrations: canManageAttendees && hasResult,
+  }
+}
+
 type EventCapacity = Pick<EventApiResponse, 'attendeeLimit' | 'allowWaitlisting'> & { waitlistLimit?: number }
 type CapacityStats = Pick<AttendeeStats, 'registered' | 'waitlisted'>
 

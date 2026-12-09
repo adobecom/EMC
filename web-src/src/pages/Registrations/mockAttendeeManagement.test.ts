@@ -1,6 +1,6 @@
 import type { Attendee } from '../../types/attendee'
 import type { RsvpFormField } from '../../types/configApi'
-import { getAdditionalAttendeeFields, getRsvpStatusBlockReason, prepareMockAttendee } from './mockAttendeeManagement'
+import { getAdditionalAttendeeFields, getAttendeeListState, getRsvpStatusBlockReason, prepareMockAttendee } from './mockAttendeeManagement'
 
 const existing: Attendee = {
   attendeeId: 'original',
@@ -16,6 +16,34 @@ const vacancy = { registered: 1, waitlisted: 0 }
 const fullRegistration = { registered: 2, waitlisted: 0 }
 
 describe('mock attendee management', () => {
+  it('allows preview edits after the live attendees fail to load, but does not grant management access', () => {
+    const failedResult = { eventId: 'event' }
+    expect(getAttendeeListState('event', failedResult, true)).toMatchObject({
+      hasAttendeeLoadError: true,
+      isUsingMockAttendeesFallback: true,
+      canEditRegistrations: true,
+    })
+    expect(getAttendeeListState('event', failedResult, false)).toMatchObject({
+      hasAttendeeLoadError: true,
+      isUsingMockAttendeesFallback: false,
+      canEditRegistrations: false,
+    })
+  })
+
+  it('does not use mock attendees while waiting for the selected event or after a successful empty response', () => {
+    expect(getAttendeeListState('event', { eventId: 'other-event' }, true)).toMatchObject({
+      isLoadingAttendees: true,
+      isUsingMockAttendeesFallback: false,
+      canEditRegistrations: false,
+    })
+    expect(getAttendeeListState('event', { eventId: 'event', attendees: [] }, true)).toMatchObject({
+      loadedAttendees: [],
+      hasAttendeeLoadError: false,
+      isUsingMockAttendeesFallback: false,
+      canEditRegistrations: true,
+    })
+  })
+
   it('accepts email alone and assigns the last available registration spot', () => {
     expect(prepareMockAttendee(input, [existing], capacity, vacancy)).toEqual({
       attendee: { email: 'new@example.com', firstName: '', lastName: '', registrationStatus: 'registered' },

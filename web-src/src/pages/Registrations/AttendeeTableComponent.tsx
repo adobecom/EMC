@@ -132,7 +132,7 @@ export const AttendeeTableComponent: React.FC<AttendeeTableComponentProps> = ({
             disabledKeys={statuses.filter(status => status.reason).map(status => status.id)}
             items={statuses}
             size="S"
-            UNSAFE_className="attendee-status-picker "
+            UNSAFE_className="attendee-status-picker"
             styles={style({ width: 'full' })}
           >
             {status => (

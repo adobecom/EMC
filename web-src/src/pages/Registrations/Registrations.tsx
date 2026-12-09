@@ -22,8 +22,8 @@ import { RegistrationsTab } from './RegistrationsTab'
 import { CampaignsTab } from './CampaignsTab'
 import { SessionsTab } from './SessionsTab'
 import { GuestRsvpUrlsTab } from './GuestRsvpUrlsTab'
-import { getAdditionalAttendeeFields, getRsvpStatusBlockReason, prepareMockAttendee, RSVP_STATUS_LABELS } from './mockAttendeeManagement'
-import type { AddAttendeeError, AddAttendeeInput } from './mockAttendeeManagement'
+import { getAdditionalAttendeeFields, getAttendeeListState, getRsvpStatusBlockReason, prepareMockAttendee, RSVP_STATUS_LABELS } from './mockAttendeeManagement'
+import type { AddAttendeeError, AddAttendeeInput, AttendeeLoadResult } from './mockAttendeeManagement'
 
 interface RegistrationsProps {
   ims: IMS
@@ -58,8 +58,9 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
 
   // State
   const [events, setEvents] = useState<EventApiResponse[]>([])
-  const [attendeeResult, setAttendeeResult] = useState<{ eventId: string; attendees?: Attendee[] }>()
+  const [attendeeResult, setAttendeeResult] = useState<AttendeeLoadResult>()
   const [mockAttendees, setMockAttendees] = useState(new Map<string, Attendee[]>())
+  const [mockFallbackAttendees, setMockFallbackAttendees] = useState(new Map<string, Attendee[]>())
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [rsvpTokens, setRsvpTokens] = useState<RsvpToken[]>([])
   const [selectedTab, setSelectedTab] = useState<string>('registrations')
@@ -71,10 +72,12 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
 
   const selectedEvent = (requestedEventId ? events.find(event => event.eventId === requestedEventId) : events[0]) ?? null
   const selectedEventId = selectedEvent?.eventId || ''
-  const loadedAttendees = attendeeResult?.eventId === selectedEventId ? attendeeResult.attendees : undefined
-  const attendees = mockAttendees.get(selectedEventId) ?? loadedAttendees ?? EMPTY_ATTENDEES
-  const isLoadingAttendees = !!selectedEventId && attendeeResult?.eventId !== selectedEventId
-  const canEditRegistrations = canManageAttendees && !!selectedEvent && !!loadedAttendees
+  const { loadedAttendees, isLoadingAttendees, hasAttendeeLoadError, isUsingMockAttendeesFallback, canEditRegistrations } =
+    getAttendeeListState(selectedEventId, attendeeResult, canManageAttendees)
+  const previewEdits = canEditRegistrations ? mockAttendees.get(selectedEventId) : undefined
+  const attendees = isUsingMockAttendeesFallback
+    ? mockFallbackAttendees.get(selectedEventId) ?? EMPTY_ATTENDEES
+    : previewEdits ?? loadedAttendees ?? EMPTY_ATTENDEES
 
   const { columnConfig, rawConfig, isLoading: isLoadingConfig } = useRsvpConfig(selectedEvent?.eventId, selectedEvent?.cloudType)
   const additionalFields = useMemo(
@@ -259,7 +262,8 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
   }, [navigate])
 
   const setPreviewAttendees = (next: Attendee[]) => {
-    setMockAttendees(current => new Map(current).set(selectedEventId, next))
+    const setAttendees = isUsingMockAttendeesFallback ? setMockFallbackAttendees : setMockAttendees
+    setAttendees(current => new Map(current).set(selectedEventId, next))
   }
 
   const capacity = selectedEvent && {
@@ -481,8 +485,12 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
           {!isLoadingEvents && requestedEventId && !selectedEvent && !eventsError && (
             <p role="alert">This event is unavailable or you do not have access to its attendee dashboard.</p>
           )}
-          {selectedEventId && !isLoadingAttendees && !loadedAttendees && (
-            <p role="alert">Could not load attendees for this event.</p>
+          {hasAttendeeLoadError && (
+            <p role="alert">
+              {isUsingMockAttendeesFallback
+                ? 'Could not load live attendees for this event. The Registrations list and RSVP counts use mock data.'
+                : 'Could not load attendees for this event.'}
+            </p>
           )}
           {selectedTab === 'registrations' && !eventsError && (selectedEvent || !requestedEventId) && (
             <RegistrationsTab
@@ -492,7 +500,9 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
               columnConfig={effectiveColumnConfig}
               campaigns={campaigns}
               eventTitle={selectedEvent?.title || selectedEvent?.enTitle || ''}
-              attendeeManagementOnly={!!managerEventId}
+              allowLiveAttendeeActions={!managerEventId && !isUsingMockAttendeesFallback && !previewEdits}
+              hasAttendeeLoadError={hasAttendeeLoadError}
+              isUsingMockAttendeesFallback={isUsingMockAttendeesFallback}
               additionalFields={additionalFields}
               onAddAttendee={canEditRegistrations && !isLoadingConfig ? handleAddAttendee : undefined}
               onStatusChange={canEditRegistrations ? handleStatusChange : undefined}
@@ -513,7 +523,7 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
             <SessionsTab
               eventId={selectedEventId}
               eventTitle={selectedEvent?.title || selectedEvent?.enTitle || ''}
-              attendees={attendees}
+              attendees={loadedAttendees ?? EMPTY_ATTENDEES}
             />
           )}
           {!managerEventId && selectedTab === 'guestRsvpUrls' && (

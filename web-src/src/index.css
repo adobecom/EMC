@@ -441,6 +441,11 @@ select {
   vertical-align: middle;
 }
 
+.attendee-status-picker,
+.attendee-status-picker > button {
+  font-size: inherit;
+}
+
 @media (forced-colors: none) {
   .attendee-status-picker > button {
     background-color: transparent;

@@ -31,7 +31,9 @@ interface RegistrationsTabProps {
   columnConfig: AttendeeColumnConfig[]
   campaigns?: Campaign[]
   eventTitle?: string
-  attendeeManagementOnly: boolean
+  allowLiveAttendeeActions: boolean
+  hasAttendeeLoadError: boolean
+  isUsingMockAttendeesFallback: boolean
   additionalFields: RsvpFormField[]
   onAddAttendee?: (input: AddAttendeeInput) => AddAttendeeError | undefined
   onStatusChange?: (attendeeId: string, status: RegistrationStatus) => void
@@ -53,14 +55,16 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
   columnConfig,
   campaigns = [],
   eventTitle = '',
-  attendeeManagementOnly,
+  allowLiveAttendeeActions,
+  hasAttendeeLoadError,
+  isUsingMockAttendeesFallback,
   additionalFields,
   onAddAttendee,
   onStatusChange,
   getStatusBlockReason,
 }) => {
   const isAdmin = useHasPermission('user', 'read')
-  const canExport = isAdmin && !attendeeManagementOnly
+  const canExport = isAdmin && allowLiveAttendeeActions
   const [isExportOpen, setIsExportOpen] = useState(false)
 
   // State
@@ -159,11 +163,13 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
       <ResourceEmptyState
         fillContainer
         illustration={<UserGroupIllustration aria-hidden />}
-        title="No attendees yet"
-        description="No one has registered for this event yet. Registrations will appear here as people sign up."
+        title={isUsingMockAttendeesFallback ? 'No mock attendees yet' : 'No attendees yet'}
+        description={isUsingMockAttendeesFallback
+          ? 'Use Add attendee to try adding an attendee in this preview.'
+          : 'No one has registered for this event yet. Registrations will appear here as people sign up.'}
       />
     )
-  }, [selectedEventId, hasActiveFilters, filteredAttendees.length])
+  }, [selectedEventId, hasActiveFilters, filteredAttendees.length, isUsingMockAttendeesFallback])
 
   return (
     <>
@@ -224,16 +230,18 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
           )}
 
           {/* Attendee Table */}
-          <AttendeeTableComponent
-            attendees={filteredAttendees}
-            columnConfig={columnConfig}
-            selectedIds={selectedIds}
-            onSelectionChange={setSelectedIds}
-            onAttendeeAction={attendeeManagementOnly ? undefined : handleAttendeeAction}
-            onStatusChange={onStatusChange}
-            getStatusBlockReason={getStatusBlockReason}
-            emptyState={attendeeEmptyState}
-          />
+          {(!hasAttendeeLoadError || isUsingMockAttendeesFallback) && (
+            <AttendeeTableComponent
+              attendees={filteredAttendees}
+              columnConfig={columnConfig}
+              selectedIds={selectedIds}
+              onSelectionChange={setSelectedIds}
+              onAttendeeAction={allowLiveAttendeeActions ? handleAttendeeAction : undefined}
+              onStatusChange={onStatusChange}
+              getStatusBlockReason={getStatusBlockReason}
+              emptyState={attendeeEmptyState}
+            />
+          )}
         </div>
       </div>
 

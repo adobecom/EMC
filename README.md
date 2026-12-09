@@ -40,7 +40,10 @@ npm run check            # Run both lint and type-check
 On localhost with a dev or local build, open `/?attendeeManagementMock=true#/registrations`.
 Organizers with event write access can add attendees or change RSVP status. The
 dialog uses the selected event's visible RSVP fields, with only email required.
+If the live attendee list fails to load, the preview shows a warning and lets
+you add attendees to a separate mock list instead.
 Mock changes reset on refresh. They do not write to ESP, send email, or sync to Splash.
+Export is unavailable while the table shows mock changes or fallback data.
 
 To preview the restricted role with mocked API responses, return group
 `emc-mock-attendee-managers` with a role that has no event permissions. In that
