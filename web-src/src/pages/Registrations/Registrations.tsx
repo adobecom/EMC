@@ -6,13 +6,15 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { SegmentedControl, SegmentedControlItem } from '@react-spectrum/s2'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import type { EventApiResponse } from '../../types/domain'
-import type { Attendee, AttendeeColumnConfig, RegistrationStatus } from '../../types/attendee'
+import type { Attendee, AttendeeColumnConfig } from '../../types/attendee'
 import type { Campaign, CampaignFormData, CampaignCreatePayload, CampaignUpdatePayload, CampaignListResponse } from '../../types/campaign'
 import type { RsvpToken, RsvpTokenCreatePayload, RsvpTokenUpdatePayload } from '../../types/rsvpToken'
 import { calculateAttendeeStats } from '../../types/attendee'
 import { apiService, cachedApi } from '../../services/api'
 import { useRsvpConfig } from '../../hooks/useRsvpConfig'
-import { PREVIEW_MANAGER_EVENT, useAttendeeDashboardAccess } from '../../hooks/useAttendeeDashboardAccess'
+import { checkPermission } from '../../hooks/useHasPermission'
+import { useGroup } from '../../contexts/GroupContext'
+import { env } from '../../config/env'
 import { IMS } from '../../types'
 import { BlurredLoadingOverlay } from '../../components/shared'
 import { useApi, useToast as useToastContext } from '../../contexts'
@@ -22,36 +24,30 @@ import { RegistrationsTab } from './RegistrationsTab'
 import { CampaignsTab } from './CampaignsTab'
 import { SessionsTab } from './SessionsTab'
 import { GuestRsvpUrlsTab } from './GuestRsvpUrlsTab'
-import { getAdditionalAttendeeFields, getAttendeeListState, getRsvpStatusBlockReason, prepareMockAttendee, RSVP_STATUS_LABELS } from './mockAttendeeManagement'
-import type { AddAttendeeError, AddAttendeeInput, AttendeeLoadResult } from './mockAttendeeManagement'
+import { buildAdminAddAttendeeRequest, getAdditionalAttendeeFields } from './attendeeRegistration'
+import type { AddAttendeeError, AddAttendeeInput } from './attendeeRegistration'
 
 interface RegistrationsProps {
   ims: IMS
 }
 
 export const Registrations: React.FC<RegistrationsProps> = () => {
-  const access = useAttendeeDashboardAccess()
-  if (access.isLoading) return null
-  if (!access.canViewDashboard) {
+  const { activeGroup, activeRole, permissions, groupVersion, isLoading } = useGroup()
+  if (isLoading) return null
+  if (activeGroup?.roleId !== activeRole?.roleId || !checkPermission(permissions, 'event', 'read')) {
     return <p role="alert">You do not have access to the attendee dashboard.</p>
   }
   return (
     <EventRegistrations
-      key={`${access.groupId}:${access.groupVersion}`}
-      managerEventId={access.managerEventId}
-      canManageAttendees={access.canManageAttendees}
-      canAddAttendeesLive={access.canAddAttendeesLive}
+      key={`${activeGroup?.groupId}:${groupVersion}`}
+      canAddAttendees={env.ATTENDEE_ADMIN_ADD_ENABLED && checkPermission(permissions, 'event', 'write')}
     />
   )
 }
 
 const EMPTY_ATTENDEES: Attendee[] = []
 
-function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendeesLive }: {
-  managerEventId?: string
-  canManageAttendees: boolean
-  canAddAttendeesLive: boolean
-}) {
+function EventRegistrations({ canAddAttendees }: { canAddAttendees: boolean }) {
   const { eventId: paramEventId } = useParams<{ eventId: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -61,10 +57,8 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
 
   // State
   const [events, setEvents] = useState<EventApiResponse[]>([])
-  const [attendeeResult, setAttendeeResult] = useState<AttendeeLoadResult>()
+  const [attendeeResult, setAttendeeResult] = useState<{ eventId: string; attendees?: Attendee[] }>()
   const [attendeeRefresh, setAttendeeRefresh] = useState<{ eventId: string; version: number }>()
-  const [mockAttendees, setMockAttendees] = useState(new Map<string, Attendee[]>())
-  const [mockFallbackAttendees, setMockFallbackAttendees] = useState(new Map<string, Attendee[]>())
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [rsvpTokens, setRsvpTokens] = useState<RsvpToken[]>([])
   const [selectedTab, setSelectedTab] = useState<string>('registrations')
@@ -77,12 +71,10 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
   const selectedEvent = (requestedEventId ? events.find(event => event.eventId === requestedEventId) : events[0]) ?? null
   const selectedEventId = selectedEvent?.eventId || ''
   const attendeeRefreshVersion = attendeeRefresh?.eventId === selectedEventId ? attendeeRefresh.version : undefined
-  const { loadedAttendees, isLoadingAttendees, hasAttendeeLoadError, isUsingMockAttendeesFallback, canEditRegistrations } =
-    getAttendeeListState(selectedEventId, attendeeResult, canManageAttendees)
-  const previewEdits = canEditRegistrations ? mockAttendees.get(selectedEventId) : undefined
-  const attendees = isUsingMockAttendeesFallback
-    ? mockFallbackAttendees.get(selectedEventId) ?? EMPTY_ATTENDEES
-    : previewEdits ?? loadedAttendees ?? EMPTY_ATTENDEES
+  const selectedEventAttendeeResult = attendeeResult?.eventId === selectedEventId ? attendeeResult : undefined
+  const attendees = selectedEventAttendeeResult?.attendees ?? EMPTY_ATTENDEES
+  const isLoadingAttendees = !!selectedEventId && !selectedEventAttendeeResult
+  const hasAttendeeLoadError = !!selectedEventAttendeeResult && !selectedEventAttendeeResult.attendees
 
   const { columnConfig, rawConfig, isLoading: isLoadingConfig } = useRsvpConfig(selectedEvent?.eventId, selectedEvent?.cloudType)
   const additionalFields = useMemo(
@@ -126,19 +118,8 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
     let active = true
     const loadEvents = async () => {
       try {
-        if (managerEventId) {
-          const event = await apiService.getEventExternal(managerEventId)
-          if (!active) return
-          if ('error' in event || event.eventId !== managerEventId) {
-            console.error('Failed to load the assigned attendee management event:', event)
-            setEventsError('Could not load the event assigned to you.')
-            return
-          }
-          setEvents([event])
-        } else {
-          const eventsData = await cachedApi.getEventsList()
-          if (active) setEvents(eventsData)
-        }
+        const eventsData = await cachedApi.getEventsList()
+        if (active) setEvents(eventsData)
       } catch (err) {
         if (active) {
           console.error('Failed to load events:', err)
@@ -151,7 +132,7 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
 
     loadEvents()
     return () => { active = false }
-  }, [managerEventId])
+  }, [])
 
   useEffect(() => {
     if (!selectedEventId) return
@@ -185,7 +166,7 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
   }, [selectedEventId, attendeeRefreshVersion])
 
   const loadCampaigns = useCallback(async () => {
-    if (!selectedEventId || managerEventId) {
+    if (!selectedEventId) {
       setCampaigns([])
       return
     }
@@ -206,7 +187,7 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
     } finally {
       setIsLoadingCampaigns(false)
     }
-  }, [selectedEventId, managerEventId])
+  }, [selectedEventId])
 
   useEffect(() => {
     loadCampaigns()
@@ -229,7 +210,7 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
   }, [selectedEvent])
 
   const loadRsvpTokens = useCallback(async () => {
-    if (!selectedEventId || managerEventId) {
+    if (!selectedEventId) {
       setRsvpTokens([])
       return
     }
@@ -250,7 +231,7 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
     } finally {
       setIsLoadingRsvpTokens(false)
     }
-  }, [selectedEventId, managerEventId, composeRsvpTokenUrl])
+  }, [selectedEventId, composeRsvpTokenUrl])
 
   useEffect(() => {
     loadRsvpTokens()
@@ -266,61 +247,14 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
     navigate(`/registrations/${eventId}`, { replace: true })
   }, [navigate])
 
-  const setPreviewAttendees = (next: Attendee[]) => {
-    const setAttendees = isUsingMockAttendeesFallback ? setMockFallbackAttendees : setMockAttendees
-    setAttendees(current => new Map(current).set(selectedEventId, next))
-  }
-
-  const capacity = selectedEvent && {
-    attendeeLimit: selectedEvent.attendeeLimit,
-    allowWaitlisting: selectedEvent.allowWaitlisting,
-    waitlistLimit: selectedEventId === PREVIEW_MANAGER_EVENT ? 2 : undefined,
-  }
-
-  const getStatusBlockReason = (status: RegistrationStatus) =>
-    capacity ? getRsvpStatusBlockReason(status, capacity, stats) : undefined
-
-  const handleStatusChange = (attendeeId: string, status: RegistrationStatus) => {
-    if (!canEditRegistrations || !attendees.some(attendee => attendee.attendeeId === attendeeId)) {
-      toast.error('This attendee is not available for editing.')
-      return
-    }
-    const reason = getStatusBlockReason(status)
-    if (reason) {
-      toast.error(reason)
-      return
-    }
-    setPreviewAttendees(attendees.map(attendee => attendee.attendeeId === attendeeId
-      ? { ...attendee, registrationStatus: status }
-      : attendee))
-    toast.success('RSVP status updated in this preview.')
-  }
-
-  const getAdditionalFieldValues = (input: AddAttendeeInput) => {
-    const extras: AddAttendeeInput['additionalFields'] = {}
-    for (const { field } of additionalFields) {
-      const value = input.additionalFields[field]
-      const trimmed = typeof value === 'string' ? value.trim() : value
-      if (trimmed?.length) extras[field] = trimmed
-    }
-    return extras
-  }
-
-  const handleAddAttendeeLive = async (input: AddAttendeeInput): Promise<AddAttendeeError | undefined> => {
-    if (!canAddAttendeesLive || !selectedEventId) {
+  const handleAddAttendee = async (input: AddAttendeeInput): Promise<AddAttendeeError | undefined> => {
+    if (!canAddAttendees || !selectedEventId) {
       return { message: 'Attendees cannot be added to this event.' }
     }
 
-    const email = input.email.trim()
-    if (!email) return { message: 'Enter an email address.', field: 'email' }
-    const firstName = input.firstName.trim()
-    const lastName = input.lastName.trim()
-    const result = await liveApi.addAttendeeByAdmin(selectedEventId, {
-      ...getAdditionalFieldValues(input),
-      email,
-      ...(firstName && { firstName }),
-      ...(lastName && { lastName }),
-    })
+    const payload = buildAdminAddAttendeeRequest(input, additionalFields)
+    if (!payload.email) return { message: 'Enter an email address.', field: 'email' }
+    const result = await liveApi.addAttendeeByAdmin(selectedEventId, payload)
     const refreshAttendees = () => setAttendeeRefresh(current => ({
       eventId: selectedEventId,
       version: (current?.version ?? 0) + 1,
@@ -371,30 +305,6 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
     refreshAttendees()
     return undefined
   }
-
-  const handleAddAttendee = (input: AddAttendeeInput): AddAttendeeError | undefined => {
-    if (!canEditRegistrations || !capacity) {
-      return { message: 'Attendees cannot be added to this event.' }
-    }
-
-    const result = prepareMockAttendee(input, attendees, capacity, stats)
-    if ('error' in result) return result.error
-
-    setPreviewAttendees([{
-      ...getAdditionalFieldValues(input),
-      ...result.attendee,
-      attendeeId: `mock-${crypto.randomUUID()}`,
-      eventId: selectedEventId,
-      checkedIn: false,
-      creationTime: Date.now(),
-    }, ...attendees])
-    const status = RSVP_STATUS_LABELS[result.attendee.registrationStatus]
-    toast.success(`Attendee added as ${status} in this preview.`)
-    return undefined
-  }
-
-  const onAddAttendee = canAddAttendeesLive ? handleAddAttendeeLive
-    : canEditRegistrations ? handleAddAttendee : undefined
 
   const handleCreateCampaign = useCallback(async (formData: CampaignFormData) => {
     const payload: CampaignCreatePayload = {
@@ -542,35 +452,23 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
           />
         </div>
       )}
-      {canManageAttendees && selectedEvent && (
-        <p>Attendee management preview. Changes are not saved to ESP and reset on refresh.</p>
-      )}
-
       <div style={{ marginTop: '16px' }}>
-        {!managerEventId && (
-          <SegmentedControl
-            aria-label="Registrations Dashboard"
-            selectedKey={selectedTab}
-            onSelectionChange={(key) => setSelectedTab(String(key))}
-          >
-            <SegmentedControlItem id="registrations">Registrations</SegmentedControlItem>
-            <SegmentedControlItem id="campaigns">Campaigns</SegmentedControlItem>
-            <SegmentedControlItem id="sessions">Sessions</SegmentedControlItem>
-            <SegmentedControlItem id="guestRsvpUrls">Guest RSVP URLs</SegmentedControlItem>
-          </SegmentedControl>
-        )}
+        <SegmentedControl
+          aria-label="Registrations Dashboard"
+          selectedKey={selectedTab}
+          onSelectionChange={(key) => setSelectedTab(String(key))}
+        >
+          <SegmentedControlItem id="registrations">Registrations</SegmentedControlItem>
+          <SegmentedControlItem id="campaigns">Campaigns</SegmentedControlItem>
+          <SegmentedControlItem id="sessions">Sessions</SegmentedControlItem>
+          <SegmentedControlItem id="guestRsvpUrls">Guest RSVP URLs</SegmentedControlItem>
+        </SegmentedControl>
         <div style={{ paddingTop: '24px' }}>
           {eventsError && <p role="alert">{eventsError}</p>}
           {!isLoadingEvents && requestedEventId && !selectedEvent && !eventsError && (
             <p role="alert">This event is unavailable or you do not have access to its attendee dashboard.</p>
           )}
-          {hasAttendeeLoadError && (
-            <p role="alert">
-              {isUsingMockAttendeesFallback
-                ? 'Could not load live attendees for this event. The Registrations list and RSVP counts use mock data.'
-                : 'Could not load attendees for this event.'}
-            </p>
-          )}
+          {hasAttendeeLoadError && <p role="alert">Could not load attendees for this event.</p>}
           {selectedTab === 'registrations' && !eventsError && (selectedEvent || !requestedEventId) && (
             <RegistrationsTab
               key={selectedEventId}
@@ -579,16 +477,12 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
               columnConfig={effectiveColumnConfig}
               campaigns={campaigns}
               eventTitle={selectedEvent?.title || selectedEvent?.enTitle || ''}
-              allowLiveAttendeeActions={!managerEventId && !isUsingMockAttendeesFallback && !previewEdits}
               hasAttendeeLoadError={hasAttendeeLoadError}
-              isUsingMockAttendeesFallback={isUsingMockAttendeesFallback}
               additionalFields={additionalFields}
-              onAddAttendee={selectedEventId && !isLoadingConfig ? onAddAttendee : undefined}
-              onStatusChange={canEditRegistrations ? handleStatusChange : undefined}
-              getStatusBlockReason={getStatusBlockReason}
+              onAddAttendee={canAddAttendees && selectedEventId && !isLoadingConfig ? handleAddAttendee : undefined}
             />
           )}
-          {!managerEventId && selectedTab === 'campaigns' && (
+          {selectedTab === 'campaigns' && (
             <CampaignsTab
               eventId={selectedEventId}
               event={selectedEvent}
@@ -598,14 +492,14 @@ function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendee
               onDeleteCampaign={handleDeleteCampaign}
             />
           )}
-          {!managerEventId && selectedTab === 'sessions' && (
+          {selectedTab === 'sessions' && (
             <SessionsTab
               eventId={selectedEventId}
               eventTitle={selectedEvent?.title || selectedEvent?.enTitle || ''}
-              attendees={loadedAttendees ?? EMPTY_ATTENDEES}
+              attendees={attendees}
             />
           )}
-          {!managerEventId && selectedTab === 'guestRsvpUrls' && (
+          {selectedTab === 'guestRsvpUrls' && (
             <GuestRsvpUrlsTab
               eventId={selectedEventId}
               eventTitle={selectedEvent?.title || selectedEvent?.enTitle || ''}

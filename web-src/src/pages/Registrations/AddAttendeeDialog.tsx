@@ -6,7 +6,7 @@ import {
 } from '@react-spectrum/s2'
 import { style } from '@react-spectrum/s2/style' with { type: 'macro' }
 import type { RsvpFormField } from '../../types/configApi'
-import type { AddAttendeeError, AddAttendeeInput } from './mockAttendeeManagement'
+import type { AddAttendeeError, AddAttendeeInput } from './attendeeRegistration'
 
 interface AddAttendeeDialogProps {
   fields: RsvpFormField[]
@@ -14,7 +14,7 @@ interface AddAttendeeDialogProps {
 }
 
 export type AddAttendeeHandler = (input: AddAttendeeInput) =>
-  AddAttendeeError | undefined | Promise<AddAttendeeError | undefined>
+  Promise<AddAttendeeError | undefined>
 
 const fieldStyles = style({ width: 'full' })
 // Spectrum Form fields default to column one; let the nested grids place them.

@@ -35,33 +35,14 @@ npm run type-check       # TypeScript validation
 npm run check            # Run both lint and type-check
 ```
 
-### Attendee management
+### Add attendee
 
-Live **Add attendee** uses ESP's organizer-only registration endpoint on
+**Add attendee** uses ESP's organizer-only registration endpoint on
 `#/registrations`. Enable `ATTENDEE_ADMIN_ADD_ENABLED=true` at build time only
 after `POST /v1/admin/events/{eventId}/attendees` is deployed to that environment.
-The live button is shown to users with event read and write access; ESP checks
-event-scoped attendee-management and capacity permissions. Live mode does not
-enable the RSVP status picker.
-
-#### Preview
-
-When live Add attendee is off, open `/?attendeeManagementMock=true#/registrations`
-on localhost with a dev or local build.
-Organizers with event write access can add attendees or change RSVP status. The
-dialog uses the selected event's visible RSVP fields, with only email required.
-If the live attendee list fails to load, the preview shows a warning and lets
-you add attendees to a separate mock list instead.
-Mock changes reset on refresh. They do not write to ESP, send email, or sync to Splash.
-Export is unavailable while the table shows mock changes or fallback data.
-
-To preview the restricted role with mocked API responses, return group
-`emc-mock-attendee-managers` with a role that has no event permissions. In that
-group, only event `emc-mock-managed-event` is available. That fixture has a
-two-person waitlist for testing the full-waitlist state. Event editing, other
-report tabs, and export are not part of this role. Removing the fixture group
-removes the preview grant. Production authorization and grant management require
-ESP support.
+The button requires event read and write access; ESP checks event-scoped
+attendee management and capacity permissions. Email is required; names and
+the selected event's additional RSVP fields are optional.
 
 ## Deployment
 

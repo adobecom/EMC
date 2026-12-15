@@ -441,22 +441,6 @@ select {
   vertical-align: middle;
 }
 
-.attendee-status-picker,
-.attendee-status-picker > button {
-  font-size: inherit;
-}
-
-@media (forced-colors: none) {
-  .attendee-status-picker > button {
-    background-color: transparent;
-  }
-
-  .attendee-status-picker > button[data-hovered],
-  .attendee-status-picker > button[aria-expanded="true"] {
-    background-color: var(--spectrum-global-color-gray-200);
-  }
-}
-
 /** Expandable Row Styles **/
 .custom-data-table tr.expanded-parent {
   border-bottom: none;

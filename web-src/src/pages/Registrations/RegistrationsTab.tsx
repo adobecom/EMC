@@ -11,7 +11,7 @@ import CalendarIllustration from '@react-spectrum/s2/illustrations/linear/Calend
 import NoSearchResults from '@react-spectrum/s2/illustrations/linear/NoSearchResults'
 import UserGroupIllustration from '@react-spectrum/s2/illustrations/linear/UserGroup'
 import { ResourceEmptyState } from '../../components/shared'
-import type { Attendee, AttendeeFilters, AttendeeColumnConfig, RegistrationStatus } from '../../types/attendee'
+import type { Attendee, AttendeeFilters, AttendeeColumnConfig } from '../../types/attendee'
 import type { Campaign } from '../../types/campaign'
 import type { RsvpFormField } from '../../types/configApi'
 import { useHasPermission } from '../../hooks/useHasPermission'
@@ -31,13 +31,9 @@ interface RegistrationsTabProps {
   columnConfig: AttendeeColumnConfig[]
   campaigns?: Campaign[]
   eventTitle?: string
-  allowLiveAttendeeActions: boolean
   hasAttendeeLoadError: boolean
-  isUsingMockAttendeesFallback: boolean
   additionalFields: RsvpFormField[]
   onAddAttendee?: AddAttendeeHandler
-  onStatusChange?: (attendeeId: string, status: RegistrationStatus) => void
-  getStatusBlockReason: (status: RegistrationStatus) => string | undefined
 }
 
 /**
@@ -55,16 +51,11 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
   columnConfig,
   campaigns = [],
   eventTitle = '',
-  allowLiveAttendeeActions,
   hasAttendeeLoadError,
-  isUsingMockAttendeesFallback,
   additionalFields,
   onAddAttendee,
-  onStatusChange,
-  getStatusBlockReason,
 }) => {
   const isAdmin = useHasPermission('user', 'read')
-  const canExport = isAdmin && allowLiveAttendeeActions
   const [isExportOpen, setIsExportOpen] = useState(false)
 
   // State
@@ -163,13 +154,11 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
       <ResourceEmptyState
         fillContainer
         illustration={<UserGroupIllustration aria-hidden />}
-        title={isUsingMockAttendeesFallback ? 'No mock attendees yet' : 'No attendees yet'}
-        description={isUsingMockAttendeesFallback
-          ? 'Use Add attendee to try adding an attendee in this preview.'
-          : 'No one has registered for this event yet. Registrations will appear here as people sign up.'}
+        title="No attendees yet"
+        description="No one has registered for this event yet. Registrations will appear here as people sign up."
       />
     )
-  }, [selectedEventId, hasActiveFilters, filteredAttendees.length, isUsingMockAttendeesFallback])
+  }, [selectedEventId, hasActiveFilters, filteredAttendees.length])
 
   return (
     <>
@@ -202,8 +191,8 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
               alignItems: 'flex-end',
               marginBottom: '16px'
             }}>
-              {canExport && filteredAttendees.length > 0 && (
-                <ActionButton aria-label="Export attendees" data-testid="export-button" onPress={() => setIsExportOpen(true)}>
+              {isAdmin && filteredAttendees.length > 0 && (
+                <ActionButton data-testid="export-button" onPress={() => setIsExportOpen(true)}>
                   <Download />
                 </ActionButton>
               )}
@@ -230,15 +219,13 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
           )}
 
           {/* Attendee Table */}
-          {(!hasAttendeeLoadError || isUsingMockAttendeesFallback) && (
+          {!hasAttendeeLoadError && (
             <AttendeeTableComponent
               attendees={filteredAttendees}
               columnConfig={columnConfig}
               selectedIds={selectedIds}
               onSelectionChange={setSelectedIds}
-              onAttendeeAction={allowLiveAttendeeActions ? handleAttendeeAction : undefined}
-              onStatusChange={onStatusChange}
-              getStatusBlockReason={getStatusBlockReason}
+              onAttendeeAction={handleAttendeeAction}
               emptyState={attendeeEmptyState}
             />
           )}
@@ -246,18 +233,16 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
       </div>
 
       {/* Export Dialog */}
-      {canExport && (
-        <DialogTrigger isOpen={isExportOpen} onOpenChange={setIsExportOpen}>
-          <div style={{ display: 'none' }} />
-          <ExportDialog
-            attendees={filteredAttendees}
-            columnConfig={columnConfig}
-            campaigns={campaigns}
-            eventTitle={eventTitle}
-            onClose={() => setIsExportOpen(false)}
-          />
-        </DialogTrigger>
-      )}
+      <DialogTrigger isOpen={isExportOpen} onOpenChange={setIsExportOpen}>
+        <div style={{ display: 'none' }} />
+        <ExportDialog
+          attendees={filteredAttendees}
+          columnConfig={columnConfig}
+          campaigns={campaigns}
+          eventTitle={eventTitle}
+          onClose={() => setIsExportOpen(false)}
+        />
+      </DialogTrigger>
 
       {/* Delete Confirmation Dialog */}
       <DialogTrigger isOpen={!!itemToDelete} onOpenChange={(isOpen) => !isOpen && setItemToDelete(null)}>
