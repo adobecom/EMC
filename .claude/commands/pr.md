@@ -1,10 +1,10 @@
-Create a pull request targeting the `main` branch following project conventions.
+Target `dev` for EMC feature and fix pull requests. Use a different base only for an explicitly requested release promotion or stacked pull request.
 
 Steps:
-1. Run `git status` and `git diff main...HEAD` to understand all changes
+1. Run `git status` and `git diff origin/dev...HEAD` to understand all changes against the PR base
 2. Run `npm run check` — fix any lint or type errors before opening the PR
 3. Push the current branch if needed
-4. Create the PR with `gh pr create` targeting `main`
+4. Create the PR with `gh pr create --base dev`
 
 PR format:
 - Title: imperative mood, under 70 chars (e.g. "Add speaker image upload to EventForm")
