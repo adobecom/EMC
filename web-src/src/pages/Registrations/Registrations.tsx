@@ -15,7 +15,7 @@ import { useRsvpConfig } from '../../hooks/useRsvpConfig'
 import { PREVIEW_MANAGER_EVENT, useAttendeeDashboardAccess } from '../../hooks/useAttendeeDashboardAccess'
 import { IMS } from '../../types'
 import { BlurredLoadingOverlay } from '../../components/shared'
-import { useToast as useToastContext } from '../../contexts'
+import { useApi, useToast as useToastContext } from '../../contexts'
 import { EventInfoComponent } from './EventInfoComponent'
 import { EventSelectorComponent } from './EventSelectorComponent'
 import { RegistrationsTab } from './RegistrationsTab'
@@ -40,25 +40,29 @@ export const Registrations: React.FC<RegistrationsProps> = () => {
       key={`${access.groupId}:${access.groupVersion}`}
       managerEventId={access.managerEventId}
       canManageAttendees={access.canManageAttendees}
+      canAddAttendeesLive={access.canAddAttendeesLive}
     />
   )
 }
 
 const EMPTY_ATTENDEES: Attendee[] = []
 
-function EventRegistrations({ managerEventId, canManageAttendees }: {
+function EventRegistrations({ managerEventId, canManageAttendees, canAddAttendeesLive }: {
   managerEventId?: string
   canManageAttendees: boolean
+  canAddAttendeesLive: boolean
 }) {
   const { eventId: paramEventId } = useParams<{ eventId: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+  const liveApi = useApi()
   const toast = useToastContext()
   const requestedEventId = paramEventId || searchParams.get('eventId')
 
   // State
   const [events, setEvents] = useState<EventApiResponse[]>([])
   const [attendeeResult, setAttendeeResult] = useState<AttendeeLoadResult>()
+  const [attendeeRefresh, setAttendeeRefresh] = useState<{ eventId: string; version: number }>()
   const [mockAttendees, setMockAttendees] = useState(new Map<string, Attendee[]>())
   const [mockFallbackAttendees, setMockFallbackAttendees] = useState(new Map<string, Attendee[]>())
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
@@ -72,6 +76,7 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
 
   const selectedEvent = (requestedEventId ? events.find(event => event.eventId === requestedEventId) : events[0]) ?? null
   const selectedEventId = selectedEvent?.eventId || ''
+  const attendeeRefreshVersion = attendeeRefresh?.eventId === selectedEventId ? attendeeRefresh.version : undefined
   const { loadedAttendees, isLoadingAttendees, hasAttendeeLoadError, isUsingMockAttendeesFallback, canEditRegistrations } =
     getAttendeeListState(selectedEventId, attendeeResult, canManageAttendees)
   const previewEdits = canEditRegistrations ? mockAttendees.get(selectedEventId) : undefined
@@ -177,7 +182,7 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
 
     loadAttendees()
     return () => { active = false }
-  }, [selectedEventId])
+  }, [selectedEventId, attendeeRefreshVersion])
 
   const loadCampaigns = useCallback(async () => {
     if (!selectedEventId || managerEventId) {
@@ -291,21 +296,92 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
     toast.success('RSVP status updated in this preview.')
   }
 
-  const handleAddAttendee = (input: AddAttendeeInput): AddAttendeeError | undefined => {
-    if (!canEditRegistrations || !capacity) {
-      return { message: 'Attendees cannot be added to this event.' }
-    }
-    const result = prepareMockAttendee(input, attendees, capacity, stats)
-    if ('error' in result) return result.error
-
+  const getAdditionalFieldValues = (input: AddAttendeeInput) => {
     const extras: AddAttendeeInput['additionalFields'] = {}
     for (const { field } of additionalFields) {
       const value = input.additionalFields[field]
       const trimmed = typeof value === 'string' ? value.trim() : value
       if (trimmed?.length) extras[field] = trimmed
     }
+    return extras
+  }
+
+  const handleAddAttendeeLive = async (input: AddAttendeeInput): Promise<AddAttendeeError | undefined> => {
+    if (!canAddAttendeesLive || !selectedEventId) {
+      return { message: 'Attendees cannot be added to this event.' }
+    }
+
+    const email = input.email.trim()
+    if (!email) return { message: 'Enter an email address.', field: 'email' }
+    const firstName = input.firstName.trim()
+    const lastName = input.lastName.trim()
+    const result = await liveApi.addAttendeeByAdmin(selectedEventId, {
+      ...getAdditionalFieldValues(input),
+      email,
+      ...(firstName && { firstName }),
+      ...(lastName && { lastName }),
+    })
+    const refreshAttendees = () => setAttendeeRefresh(current => ({
+      eventId: selectedEventId,
+      version: (current?.version ?? 0) + 1,
+    }))
+
+    if ('error' in result) {
+      if (result.status === 'Network Error' || result.status === 'Unexpected Response'
+        || (typeof result.status === 'number' && result.status >= 500)) {
+        refreshAttendees()
+        return { message: 'Could not confirm the registration. Check the attendee list before trying again.' }
+      }
+      const error: unknown = result.error
+      if (typeof error === 'object' && error !== null && 'code' in error) {
+        if (error.code === 'AttendeeAlreadyRegistered') {
+          refreshAttendees()
+          return { field: 'email', message: 'This attendee is already registered or waitlisted for this event.' }
+        }
+        if (error.code === 'CapacityIncreaseNotAllowed') {
+          return { message: 'This event is full and you don’t have permission to increase its capacity.' }
+        }
+        if (error.code === 'AdminNotAuthorized') {
+          return { message: 'You don’t have permission to add attendees to this event.' }
+        }
+        if (error.code === 'RsvpValidationError' && 'fieldErrors' in error && Array.isArray(error.fieldErrors)) {
+          const fieldErrors = error.fieldErrors.flatMap((item: unknown) =>
+            typeof item === 'object' && item !== null && 'field' in item && 'message' in item
+              && typeof item.field === 'string' && typeof item.message === 'string'
+              ? [{ field: item.field, message: item.message }] : []
+          )
+          const emailError = fieldErrors.find(item => item.field === 'email')
+          if (emailError) return { field: 'email', message: emailError.message }
+          if (fieldErrors.length) return { message: fieldErrors.map(item => item.message).join(' ') }
+        }
+      }
+      const message = typeof error === 'string' ? error
+        : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+          ? error.message : 'Could not add the attendee.'
+      return { message }
+    }
+
+    if (result.capacityIncreased) {
+      const { attendeeLimit, previousAttendeeLimit } = result
+      setEvents(current => current.map(event => event.eventId === selectedEventId ? { ...event, attendeeLimit } : event))
+      toast.success(`Attendee registered. Capacity increased from ${previousAttendeeLimit} to ${attendeeLimit}.`)
+    } else {
+      toast.success('Attendee registered.')
+    }
+    refreshAttendees()
+    return undefined
+  }
+
+  const handleAddAttendee = (input: AddAttendeeInput): AddAttendeeError | undefined => {
+    if (!canEditRegistrations || !capacity) {
+      return { message: 'Attendees cannot be added to this event.' }
+    }
+
+    const result = prepareMockAttendee(input, attendees, capacity, stats)
+    if ('error' in result) return result.error
+
     setPreviewAttendees([{
-      ...extras,
+      ...getAdditionalFieldValues(input),
       ...result.attendee,
       attendeeId: `mock-${crypto.randomUUID()}`,
       eventId: selectedEventId,
@@ -316,6 +392,9 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
     toast.success(`Attendee added as ${status} in this preview.`)
     return undefined
   }
+
+  const onAddAttendee = canAddAttendeesLive ? handleAddAttendeeLive
+    : canEditRegistrations ? handleAddAttendee : undefined
 
   const handleCreateCampaign = useCallback(async (formData: CampaignFormData) => {
     const payload: CampaignCreatePayload = {
@@ -504,7 +583,7 @@ function EventRegistrations({ managerEventId, canManageAttendees }: {
               hasAttendeeLoadError={hasAttendeeLoadError}
               isUsingMockAttendeesFallback={isUsingMockAttendeesFallback}
               additionalFields={additionalFields}
-              onAddAttendee={canEditRegistrations && !isLoadingConfig ? handleAddAttendee : undefined}
+              onAddAttendee={selectedEventId && !isLoadingConfig ? onAddAttendee : undefined}
               onStatusChange={canEditRegistrations ? handleStatusChange : undefined}
               getStatusBlockReason={getStatusBlockReason}
             />

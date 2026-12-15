@@ -77,6 +77,7 @@ export const env = {
    * Defaults to 'dev' for local development
    */
   ENVIRONMENT: (process.env.ENVIRONMENT || 'dev') as EnvironmentTier,
+  ATTENDEE_ADMIN_ADD_ENABLED: process.env.ATTENDEE_ADMIN_ADD_ENABLED === 'true',
   
   // Google Places API Keys (environment-specific)
   // Loaded from .env file: DEV_GOOGLE_PLACES_API, STAGE_GOOGLE_PLACES_API, PROD_GOOGLE_PLACES_API

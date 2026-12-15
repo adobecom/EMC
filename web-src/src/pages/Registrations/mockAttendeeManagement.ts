@@ -14,7 +14,7 @@ const EXCLUDED_FIELDS = new Set([
   'email', 'firstName', 'lastName', 'name',
   'attendeeId', 'externalAttendeeId', 'eventId', 'registrationStatus', 'checkedIn',
   'creationTime', 'modificationTime', 'campaignId', 'isGuest', 'invitedBy',
-  'consent', 'consentStringId', 'contactMethods', 'shareInfoWithPartners',
+  'consent', 'consentStringId', 'contactMethods', 'shareInfoWithPartners', 'registrationSource', 'addedBy',
   'submit', 'clear', 'heading', 'divider', 'legal', 'constructor', 'prototype', '__proto__',
 ])
 

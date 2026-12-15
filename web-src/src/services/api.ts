@@ -23,6 +23,7 @@ import { constructRequestHeaders, safeFetch, setUploadGroupId } from './requestH
 import { getCurrentEnvironment, getApiHost, SUPPORTED_CLOUDS } from '../config/constants'
 import { env } from '../config/env'
 import { apiCache } from './cacheUtils'
+import type { AdminAddAttendeeRequest, AdminAddAttendeeResponse } from '../types/attendee'
 import { deduplicateBy } from '../utils/deduplication'
 import { prepareEslEventPutPayload, prepareEspSeriesPutPayload } from '../utils/dataFilters'
 import {
@@ -1967,6 +1968,31 @@ class ApiService {
   // ============================================================================
   // ATTENDEE APIs
   // ============================================================================
+
+  async addAttendeeByAdmin(eventId: string, payload: AdminAddAttendeeRequest): Promise<AdminAddAttendeeResponse | ErrorResponse> {
+    validateString(eventId, 'event ID')
+    validateObject(payload, 'attendee data')
+    validateString(payload.email, 'email')
+    if (this.isDryRunEnabled()) {
+      return { status: 'Dry Run', error: 'Attendees cannot be added in dry-run mode.' }
+    }
+
+    const result = await this.callExternalApi<AdminAddAttendeeResponse>(
+      'esp', `/v1/admin/events/${encodeURIComponent(eventId)}/attendees`, 'POST', payload,
+      { operationName: 'addAttendeeByAdmin', shouldReturnFullResponse: true, skipStaleGroupRecovery: true }
+    )
+    if (isErrorResponse(result)) return result
+    if (typeof result?.attendeeId !== 'string' || !result.attendeeId || result.registrationStatus !== 'registered'
+      || !Number.isInteger(result.attendeeCount)
+      || typeof result.capacityIncreased !== 'boolean'
+      || (result.capacityIncreased && (!Number.isInteger(result.attendeeLimit) || !Number.isInteger(result.previousAttendeeLimit)))) {
+      console.error('addAttendeeByAdmin returned an unexpected response')
+      return { status: 'Unexpected Response', error: 'ESP did not confirm the registration.' }
+    }
+    apiCache.invalidate(eventId)
+    apiCache.invalidate('getEventsList')
+    return result
+  }
 
   async createAttendee(eventId: string, attendeeData: any): Promise<any | ErrorResponse> {
     validateString(eventId, 'event ID')

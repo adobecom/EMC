@@ -17,7 +17,7 @@ import type { RsvpFormField } from '../../types/configApi'
 import { useHasPermission } from '../../hooks/useHasPermission'
 import { ExportDialog } from './ExportDialog'
 import { AddAttendeeDialog } from './AddAttendeeDialog'
-import type { AddAttendeeError, AddAttendeeInput } from './mockAttendeeManagement'
+import type { AddAttendeeHandler } from './AddAttendeeDialog'
 import { getAttendeeName } from '../../types/attendee'
 import { apiService } from '../../services/api'
 import {
@@ -35,7 +35,7 @@ interface RegistrationsTabProps {
   hasAttendeeLoadError: boolean
   isUsingMockAttendeesFallback: boolean
   additionalFields: RsvpFormField[]
-  onAddAttendee?: (input: AddAttendeeInput) => AddAttendeeError | undefined
+  onAddAttendee?: AddAttendeeHandler
   onStatusChange?: (attendeeId: string, status: RegistrationStatus) => void
   getStatusBlockReason: (status: RegistrationStatus) => string | undefined
 }

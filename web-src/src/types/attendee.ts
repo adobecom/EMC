@@ -17,6 +17,22 @@
  */
 export type RegistrationStatus = 'registered' | 'waitlisted' | 'declined'
 
+export interface AdminAddAttendeeRequest {
+  email: string
+  firstName?: string
+  lastName?: string
+  [field: string]: string | string[] | undefined
+}
+
+export type AdminAddAttendeeResponse = {
+  attendeeId: string
+  registrationStatus: 'registered'
+  attendeeCount: number
+} & (
+  | { capacityIncreased: true; previousAttendeeLimit: number; attendeeLimit: number }
+  | { capacityIncreased: false }
+)
+
 /**
  * Attendee data structure from ESP API
  * Based on OpenAPI EventAttendee and BaseAttendee schemas

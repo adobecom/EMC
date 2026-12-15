@@ -35,9 +35,19 @@ npm run type-check       # TypeScript validation
 npm run check            # Run both lint and type-check
 ```
 
-### Attendee management preview
+### Attendee management
 
-On localhost with a dev or local build, open `/?attendeeManagementMock=true#/registrations`.
+Live **Add attendee** uses ESP's organizer-only registration endpoint on
+`#/registrations`. Enable `ATTENDEE_ADMIN_ADD_ENABLED=true` at build time only
+after `POST /v1/admin/events/{eventId}/attendees` is deployed to that environment.
+The live button is shown to users with event read and write access; ESP checks
+event-scoped attendee-management and capacity permissions. Live mode does not
+enable the RSVP status picker.
+
+#### Preview
+
+When live Add attendee is off, open `/?attendeeManagementMock=true#/registrations`
+on localhost with a dev or local build.
 Organizers with event write access can add attendees or change RSVP status. The
 dialog uses the selected event's visible RSVP fields, with only email required.
 If the live attendee list fails to load, the preview shows a warning and lets

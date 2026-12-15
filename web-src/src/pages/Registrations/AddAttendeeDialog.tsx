@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import {
   Button, Checkbox, CheckboxGroup, Content, Dialog, Disclosure,
   DisclosurePanel, DisclosureTitle, Form, Heading, Picker, PickerItem, Radio,
@@ -10,8 +10,11 @@ import type { AddAttendeeError, AddAttendeeInput } from './mockAttendeeManagemen
 
 interface AddAttendeeDialogProps {
   fields: RsvpFormField[]
-  onAdd: (input: AddAttendeeInput) => AddAttendeeError | undefined
+  onAdd: AddAttendeeHandler
 }
+
+export type AddAttendeeHandler = (input: AddAttendeeInput) =>
+  AddAttendeeError | undefined | Promise<AddAttendeeError | undefined>
 
 const fieldStyles = style({ width: 'full' })
 // Spectrum Form fields default to column one; let the nested grids place them.
@@ -80,16 +83,30 @@ function AddAttendeeForm({ fields, onAdd, close }: AddAttendeeDialogProps & { cl
   const [lastName, setLastName] = useState('')
   const [additionalFields, setAdditionalFields] = useState<AddAttendeeInput['additionalFields']>({})
   const [error, setError] = useState<AddAttendeeError>()
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submitting = useRef(false)
 
   return (
     <>
       <Heading slot="title">Add attendee</Heading>
       <Content>
-        <Form validationBehavior="aria" styles={fieldStyles} onSubmit={event => {
+        <Form validationBehavior="aria" styles={fieldStyles} isDisabled={isSubmitting} onSubmit={async event => {
           event.preventDefault()
-          const result = onAdd({ email, firstName, lastName, additionalFields })
-          if (result) setError(result)
-          else close()
+          if (submitting.current) return
+          submitting.current = true
+          setIsSubmitting(true)
+          setError(undefined)
+          try {
+            const result = await onAdd({ email, firstName, lastName, additionalFields })
+            if (result) setError(result)
+            else close()
+          } catch (error) {
+            console.error('Could not complete the Add attendee request:', error)
+            setError({ message: 'Could not confirm the registration. Check the attendee list before trying again.' })
+          } finally {
+            submitting.current = false
+            setIsSubmitting(false)
+          }
         }}>
           <TextField
             label="Email"
@@ -128,8 +145,8 @@ function AddAttendeeForm({ fields, onAdd, close }: AddAttendeeDialogProps & { cl
           )}
           {error && !error.field && <span role="alert">{error.message}</span>}
           <div className={style({ display: 'flex', justifyContent: 'end', gap: 8 })}>
-            <Button variant="secondary" onPress={close}>Cancel</Button>
-            <Button variant="accent" type="submit">Add attendee</Button>
+            <Button variant="secondary" onPress={close} isDisabled={isSubmitting}>Cancel</Button>
+            <Button variant="accent" type="submit" isPending={isSubmitting}>Add attendee</Button>
           </div>
         </Form>
       </Content>
