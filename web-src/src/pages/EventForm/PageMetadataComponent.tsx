@@ -10,6 +10,8 @@ import { useEventFormContext } from '../../contexts/EventFormContext'
 import { useEventFormComponent } from '../../hooks/useEventFormComponent'
 import { apiService, cachedApi } from '../../services/api'
 import { PublishingProfile } from '../../types/domain'
+import { EXTERNAL_CONFIG_URLS } from '../../config/externalConfigs'
+import { getPageMetadataOptionValues, normalizePageMetadata, normalizePageMetadataValue } from '../../utils/pageMetadata'
 
 interface MetadataField {
   key: string
@@ -26,8 +28,6 @@ interface MetadataCatalogue {
   }
   [key: string]: any
 }
-
-const METADATA_CATALOGUE_URL = 'https://www.adobe.com/event-libs/assets/configs/metadata-catalogue.json'
 
 function noOptionKey(fieldKey: string): string {
   return `no-${fieldKey}`
@@ -100,19 +100,20 @@ export function usePageMetadata(enabled: boolean) {
 
       const keys = catalogueFieldKeys(catalogueRef.current)
       const prevAck = (formDataRef.current?.metadataFieldAcknowledged || {}) as Record<string, boolean>
+      const metadata = actualProfile.metadata == null ? undefined : normalizePageMetadata(actualProfile.metadata)
 
       if (keys.length > 0) {
         const updates: Record<string, unknown> = {
           metadataFieldAcknowledged: mergeAckForCatalogueKeys(prevAck, keys),
         }
-        if (actualProfile.metadata != null) {
-          updates.metadata = actualProfile.metadata
+        if (metadata !== undefined) {
+          updates.metadata = metadata
         }
         updateFormDataRef.current?.(updates)
         setPendingProfileAckBackfill(false)
       } else {
-        if (actualProfile.metadata != null) {
-          updateFormDataRef.current?.({ metadata: actualProfile.metadata })
+        if (metadata !== undefined) {
+          updateFormDataRef.current?.({ metadata })
         }
         setPendingProfileAckBackfill(true)
       }
@@ -147,7 +148,7 @@ export function usePageMetadata(enabled: boolean) {
     onAfterSave: async (eventId: string) => {
       if (!enabledRef.current) return
       // Save/update the publishing profile after the event is saved
-      const savedMetadata = formDataRef.current?.metadata ?? {}
+      const savedMetadata = normalizePageMetadata(formDataRef.current?.metadata ?? {})
       const hasMetadataKeys = Object.keys(savedMetadata).length > 0
       const existingProfile = publishingProfileRef.current
 
@@ -202,7 +203,7 @@ export function usePageMetadata(enabled: boolean) {
       if (!fieldsList?.length) return true
 
       const ack = formDataRef.current?.metadataFieldAcknowledged || {}
-      const meta = formDataRef.current?.metadata || {}
+      const meta = normalizePageMetadata(formDataRef.current?.metadata ?? {})
 
       for (const field of fieldsList as MetadataField[]) {
         if (ack[field.key]) continue
@@ -299,7 +300,7 @@ export function usePageMetadata(enabled: boolean) {
 
     const fetchCatalogue = async () => {
       try {
-        const response = await fetch(METADATA_CATALOGUE_URL)
+        const response = await fetch(EXTERNAL_CONFIG_URLS.metadataCatalogue)
         if (!response.ok) {
           throw new Error('Failed to fetch metadata catalogue')
         }
@@ -332,11 +333,12 @@ export function usePageMetadata(enabled: boolean) {
   const handleFieldChange = (fieldKey: string, value: string) => {
     const prev = formDataRef.current
     const meta = { ...(prev?.metadata || {}) }
+    const selectedValue = normalizePageMetadataValue(fieldKey, value)
     const noKey = noOptionKey(fieldKey)
     const prevAck = prev?.metadataFieldAcknowledged || {}
 
-    if (value && value !== noKey) {
-      meta[fieldKey] = value
+    if (selectedValue && selectedValue !== noKey) {
+      meta[fieldKey] = selectedValue
     } else {
       delete meta[fieldKey]
     }
@@ -417,11 +419,11 @@ export const PageMetadataComponent: React.FC<{ state: PageMetadataState }> = ({ 
 
       {fields.map((field: MetadataField) => {
         const fieldOptions: MetadataOption[] = catalogue?.[field.key]?.data || []
-        const currentValue = metadata[field.key] || ''
+        const currentValue = normalizePageMetadataValue(field.key, metadata[field.key] || '')
         const noKey = noOptionKey(field.key)
 
         const allOptions = [
-          ...fieldOptions.map(opt => ({ key: opt.value, label: opt.value })),
+          ...getPageMetadataOptionValues(field.key, fieldOptions).map(value => ({ key: value, label: value })),
           { key: noKey, label: `No ${field.name}` },
         ]
 
@@ -439,7 +441,7 @@ export const PageMetadataComponent: React.FC<{ state: PageMetadataState }> = ({ 
             label={`${field.name} *`}
             placeholder={`Select ${field.name.toLowerCase()}`}
             selectedKey={selectedKey}
-            onSelectionChange={(key) => handleFieldChange(field.key, key as string)}
+            onSelectionChange={(key) => handleFieldChange(field.key, key == null ? '' : String(key))}
             isRequired
             items={allOptions}
           >
