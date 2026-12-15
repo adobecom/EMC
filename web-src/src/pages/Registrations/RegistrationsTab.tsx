@@ -3,8 +3,9 @@
 */
 
 import React, { useState, useCallback, useMemo } from 'react'
-import { DialogTrigger, SearchField, ActionButton, AlertDialog } from '@react-spectrum/s2'
+import { DialogTrigger, SearchField, ActionButton, AlertDialog, Button, Text } from '@react-spectrum/s2'
 import { style } from '@react-spectrum/s2/style' with { type: 'macro' }
+import Add from '@react-spectrum/s2/icons/Add'
 import Download from '@react-spectrum/s2/icons/Download'
 import CalendarIllustration from '@react-spectrum/s2/illustrations/linear/Calendar'
 import NoSearchResults from '@react-spectrum/s2/illustrations/linear/NoSearchResults'
@@ -12,8 +13,11 @@ import UserGroupIllustration from '@react-spectrum/s2/illustrations/linear/UserG
 import { ResourceEmptyState } from '../../components/shared'
 import type { Attendee, AttendeeFilters, AttendeeColumnConfig } from '../../types/attendee'
 import type { Campaign } from '../../types/campaign'
+import type { RsvpFormField } from '../../types/configApi'
 import { useHasPermission } from '../../hooks/useHasPermission'
 import { ExportDialog } from './ExportDialog'
+import { AddAttendeeDialog } from './AddAttendeeDialog'
+import type { AddAttendeeHandler } from './AddAttendeeDialog'
 import { getAttendeeName } from '../../types/attendee'
 import { apiService } from '../../services/api'
 import {
@@ -25,9 +29,11 @@ interface RegistrationsTabProps {
   selectedEventId: string
   attendees: Attendee[]
   columnConfig: AttendeeColumnConfig[]
-  onAttendeesRefresh: () => Promise<void>
   campaigns?: Campaign[]
   eventTitle?: string
+  hasAttendeeLoadError: boolean
+  additionalFields: RsvpFormField[]
+  onAddAttendee?: AddAttendeeHandler
 }
 
 /**
@@ -45,6 +51,9 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
   columnConfig,
   campaigns = [],
   eventTitle = '',
+  hasAttendeeLoadError,
+  additionalFields,
+  onAddAttendee,
 }) => {
   const isAdmin = useHasPermission('user', 'read')
   const [isExportOpen, setIsExportOpen] = useState(false)
@@ -173,7 +182,7 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
 
         {/* Main Table Area */}
         <div style={{ minWidth: 0 }}>
-          {/* Search + Export */}
+          {/* Attendee toolbar */}
           {selectedEventId && (
             <div style={{
               display: 'flex',
@@ -186,6 +195,15 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
                 <ActionButton data-testid="export-button" onPress={() => setIsExportOpen(true)}>
                   <Download />
                 </ActionButton>
+              )}
+              {onAddAttendee && (
+                <DialogTrigger>
+                  <Button variant="primary">
+                    <Add />
+                    <Text>Add attendee</Text>
+                  </Button>
+                  <AddAttendeeDialog fields={additionalFields} onAdd={onAddAttendee} />
+                </DialogTrigger>
               )}
               <div style={{ width: '240px' }}>
                 <SearchField
@@ -201,14 +219,16 @@ export const RegistrationsTab: React.FC<RegistrationsTabProps> = ({
           )}
 
           {/* Attendee Table */}
-          <AttendeeTableComponent
-            attendees={filteredAttendees}
-            columnConfig={columnConfig}
-            selectedIds={selectedIds}
-            onSelectionChange={setSelectedIds}
-            onAttendeeAction={handleAttendeeAction}
-            emptyState={attendeeEmptyState}
-          />
+          {!hasAttendeeLoadError && (
+            <AttendeeTableComponent
+              attendees={filteredAttendees}
+              columnConfig={columnConfig}
+              selectedIds={selectedIds}
+              onSelectionChange={setSelectedIds}
+              onAttendeeAction={handleAttendeeAction}
+              emptyState={attendeeEmptyState}
+            />
+          )}
         </div>
       </div>
 

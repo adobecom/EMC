@@ -35,6 +35,15 @@ npm run type-check       # TypeScript validation
 npm run check            # Run both lint and type-check
 ```
 
+### Add attendee
+
+**Add attendee** uses ESP's organizer-only registration endpoint on
+`#/registrations`. Enable `ATTENDEE_ADMIN_ADD_ENABLED=true` at build time only
+after `POST /v1/admin/events/{eventId}/attendees` is deployed to that environment.
+The button requires event read and write access; ESP checks event-scoped
+attendee management and capacity permissions. Email is required; names and
+the selected event's additional RSVP fields are optional.
+
 ## Deployment
 
 ### Environments
